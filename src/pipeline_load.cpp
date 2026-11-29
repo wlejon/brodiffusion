@@ -72,8 +72,14 @@ Pipeline Pipeline::from_model_dir(const std::string& model_dir,
         // all, so it is the default here rather than a --quantize opt-in; the
         // parity script measures the cost (cosine ~0.997 against an fp32
         // reference, tighter than the bf16 reference's own 0.996).
-        cfg.qwenimage21.text.text.quantize_weights =
-            (brotensor::default_device() != brotensor::Device::CPU);
+        const bool on_gpu = brotensor::default_device() != brotensor::Device::CPU;
+        cfg.qwenimage21.text.text.quantize_weights = on_gpu;
+        // The same holds for the DiT: at BF16 (14 GB) beside the INT8 text
+        // backbone the card is full before the first activation, and WDDM
+        // pages the working set over PCIe (20 s a step at 1024^2). INT8 keeps
+        // everything resident (17.9 GB after load, 0.48 s a step) with an
+        // image indistinguishable from BF16's at the default 40 steps.
+        if (on_gpu) cfg.qwenimage21.transformer.quantize_weights = true;
         // Nothing in the diffusion path ever reads logits from this backbone —
         // only hidden states — so the untied lm_head (151936x4096, 1.2 GiB at
         // BF16) is dead weight. Telling brolm the embeddings are tied makes it
