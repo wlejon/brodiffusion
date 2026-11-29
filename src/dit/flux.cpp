@@ -110,15 +110,12 @@ void slice_rows(const bt::Tensor& src, int r0, int n, bt::Tensor& dst) {
 }
 
 // Slice the rectangular block rows [r0, r0+nr) × cols [c0, c0+nc) out of a
-// row-major (L_rows, L_cols) tensor into dst (nr, nc). One copy_d2d run per
-// row — the column slice is not contiguous in the source.
+// row-major (L_rows, L_cols) tensor into dst (nr, nc): one strided copy.
 void slice_block(const bt::Tensor& src, int r0, int nr, int c0, int nc,
                  bt::Tensor& dst) {
     const int L_cols = src.cols;
     detail::resize_like(dst, nr, nc, src.dtype, src.device);
-    for (int r = 0; r < nr; ++r) {
-        bt::copy_d2d(src, (r0 + r) * L_cols + c0, dst, r * nc, nc);
-    }
+    bt::copy_d2d_strided(src, r0 * L_cols + c0, L_cols, dst, 0, nc, nc, nr);
 }
 
 // Diagnostic probe (BRODIFFUSION_FLUX_NANCHECK=1): per-block max-|activation|
@@ -626,10 +623,8 @@ void FluxDenoiser::run_single_block_(const SingleBlock& blk,
     // out = proj_out(concat([attn, mlp]))  — (L, 5D) → (L, D)
     const int FF = 4 * D;
     detail::resize_like(cat5_, L, D + FF, attn_.dtype, attn_.device);
-    for (int r = 0; r < L; ++r) {
-        bt::copy_d2d(attn_, r * D, cat5_, r * (D + FF), D);
-        bt::copy_d2d(mlp_, r * FF, cat5_, r * (D + FF) + D, FF);
-    }
+    bt::copy_d2d_strided(attn_, 0, D, cat5_, 0, D + FF, D, L);
+    bt::copy_d2d_strided(mlp_, 0, FF, cat5_, D, D + FF, FF, L);
     lin_(blk.proj_out, cat5_, proj_);
 
     // x = residual + gate * out
