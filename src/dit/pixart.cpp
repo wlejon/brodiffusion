@@ -277,44 +277,6 @@ const bt::Tensor& PixArtDenoiser::pos_embed_for_(int hp, int wp) {
 
 // ─── attention ─────────────────────────────────────────────────────────────
 
-void PixArtDenoiser::manual_core_(int nh, const bt::Tensor& Q,
-                                  const bt::Tensor& K, const bt::Tensor& V) {
-    const int D = cfg_.inner_dim();
-    const int hd = D / nh;
-    const int Lq = Q.rows, Lk = K.rows;
-    const bt::Dtype dt = Q.dtype;            // FP32
-    const bt::Device dev = Q.device;
-    const float scale = 1.0f / std::sqrt(static_cast<float>(hd));
-    detail::resize_like(ca_ocat_, Lq, D, dt, dev);
-    for (int h = 0; h < nh; ++h) {
-        const int off = h * hd;
-        detail::resize_like(ca_qh_, Lq, hd, dt, dev);
-        detail::resize_like(ca_kh_, Lk, hd, dt, dev);
-        detail::resize_like(ca_vh_, Lk, hd, dt, dev);
-        // Gather head h: Xh[r, :] = X[r, h*hd : h*hd+hd] (row pitch D -> hd).
-        bt::copy_d2d_strided(Q, off, D, ca_qh_, 0, hd, hd, Lq);
-        bt::copy_d2d_strided(K, off, D, ca_kh_, 0, hd, hd, Lk);
-        bt::copy_d2d_strided(V, off, D, ca_vh_, 0, hd, hd, Lk);
-        // KhT (hd, Lk): view Kh as NCHW (1, Lk, 1, hd) and transpose to (hd, Lk).
-        bt::Tensor kh_flat = bt::Tensor::view(
-            dev, ca_kh_.data, 1, Lk * hd, dt);
-        bt::nchw_to_sequence(kh_flat, 1, Lk, 1, hd, ca_kt_);   // (hd, Lk)
-        bt::matmul(ca_qh_, ca_kt_, ca_sc_);                    // scores (Lq, Lk)
-        bt::scale_inplace(ca_sc_, scale);
-        bt::softmax_rows_forward(ca_sc_, ca_sc_, Lq, Lk);
-        bt::matmul(ca_sc_, ca_vh_, ca_oh_);                    // (Lq, hd)
-        // Scatter head h back: ocat[r, h*hd:] = Oh[r, :].
-        bt::copy_d2d_strided(ca_oh_, 0, hd, ca_ocat_, off, D, hd, Lq);
-    }
-}
-
-void PixArtDenoiser::manual_attention_(int nh, const bt::Tensor& Q,
-                                       const bt::Tensor& K, const bt::Tensor& V,
-                                       const Linear& out_proj, bt::Tensor& out) {
-    manual_core_(nh, Q, K, V);
-    lin_(out_proj, ca_ocat_, out);   // output projection (+ bias)
-}
-
 void PixArtDenoiser::self_attention_(const Block& blk, const bt::Tensor& x_mod,
                                      bt::Tensor& out) {
     const int nh = cfg_.num_attention_heads;
@@ -348,21 +310,19 @@ void PixArtDenoiser::cross_attention_(const Block& blk, const bt::Tensor& ctx,
                                       bt::Tensor& out) {
     const int nh = cfg_.num_attention_heads;
     if (mm_dtype() == bt::Dtype::FP32) {
-        // CPU: project (FP32, biased) then attend in FP32 via the manual
-        // per-head path.
+        // CPU: project (FP32, biased) then attend in FP32.
         lin_(blk.q2, hidden, q_);   // (Lq, D)
         lin_(blk.k2, ctx, k_);      // (Lk, D)
         lin_(blk.v2, ctx, v_);      // (Lk, D)
-        manual_attention_(nh, q_, k_, v_, blk.out2, out);
+        bt::flash_attention_gqa_forward(q_, k_, v_, /*d_mask=*/nullptr, nh, nh,
+                                        /*causal=*/false, ca_ocat_);
+        lin_(blk.out2, ca_ocat_, out);
         return;
     }
     // CUDA: FP16 projections on tensor cores (the dominant cross-attn cost — the
-    // Lq×D Q and out projections), but an FP32 attention core. PixArt's head_dim
-    // (72) isn't in flash's fused FP32-score path, so flash falls to the per-head
-    // WMMA kernel which stores scores in the operand dtype; the cross query is the
-    // unnormed ±300 residual, so FP16 scores overflow → NaN and BF16 is too
-    // coarse. The core is cheap here (caption context ~hundreds of tokens), so it
-    // stays FP32 while the big projections ride FP16. ctx is already FP16.
+    // Lq×D Q and out projections), but an FP32 attention core: the cross query
+    // is the unnormed ±300 residual, so FP16 scores overflow → NaN and BF16 is
+    // too coarse. ctx is already FP16.
     bt::cast(hidden, hid16_, bt::Dtype::FP16);
     lin_(blk.q2, hid16_, q_);   // (Lq, D) FP16
     lin_(blk.k2, ctx, k_);      // (Lk, D) FP16
@@ -370,7 +330,8 @@ void PixArtDenoiser::cross_attention_(const Block& blk, const bt::Tensor& ctx,
     bt::cast(q_, qf32_, bt::Dtype::FP32);
     bt::cast(k_, kf32_, bt::Dtype::FP32);
     bt::cast(v_, vf32_, bt::Dtype::FP32);
-    manual_core_(nh, qf32_, kf32_, vf32_);   // FP32 attention → ca_ocat_ (Lq, D)
+    bt::flash_attention_gqa_forward(qf32_, kf32_, vf32_, /*d_mask=*/nullptr, nh, nh,
+                                    /*causal=*/false, ca_ocat_);   // (Lq, D) FP32
     bt::cast(ca_ocat_, o16_, bt::Dtype::FP16);
     lin_(blk.out2, o16_, sub16_);            // (Lq, D) FP16 out-projection
     bt::cast(sub16_, out, compute_dtype());  // → FP32 residual

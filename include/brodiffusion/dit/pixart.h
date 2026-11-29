@@ -127,19 +127,6 @@ private:
     // (FP32) — only the heavy per-sublayer GEMMs and attention drop to FP16.
     brotensor::Dtype mm_dtype() const;
 
-    // Manual FP32 multi-head attention core from already-projected (FP32) Q/K/V
-    // (per-head matmul + softmax + matmul); writes ca_ocat_ (FP32), no out-proj.
-    // Used by cross-attention, whose query is the unnormed wide-range residual:
-    // FP16 score storage overflows and BF16 is too coarse, so the core stays
-    // FP32 (cheap — the caption context is short) while its projections ride the
-    // FP16 tensor-core path.
-    void manual_core_(int nh, const brotensor::Tensor& Q,
-                      const brotensor::Tensor& K, const brotensor::Tensor& V);
-    // FP32 manual attention + out-proj in one (CPU path).
-    void manual_attention_(int nh, const brotensor::Tensor& Q,
-                           const brotensor::Tensor& K, const brotensor::Tensor& V,
-                           const Linear& out_proj, brotensor::Tensor& out);
-
     // Shared device-side body: patch-embed -> blocks -> norm_out -> proj_out ->
     // GPU unpatchify, against an already-selected (and projected) caption
     // context. Reads the persistent emb_/temb6_ written by prepare_step. After
@@ -201,8 +188,8 @@ private:
     // attention scratch: FP16 projections + flash output on CUDA, FP32 on CPU.
     brotensor::Tensor q_, k_, v_, attn_o_;
     brotensor::Tensor mha_qh_, mha_kh_, mha_vh_, mha_attn_, mha_yc_;  // mha caches (CPU)
-    // manual_attention_ per-head scratch (FP32).
-    brotensor::Tensor ca_qh_, ca_kh_, ca_vh_, ca_kt_, ca_sc_, ca_oh_, ca_ocat_;
+    // Cross-attention's FP32 attention output (Lq, D), ahead of the out-projection.
+    brotensor::Tensor ca_ocat_;
     // feed-forward scratch
     brotensor::Tensor ff_h_;
     brotensor::Tensor proj_;                // proj_out output (N, p^2*OC)
