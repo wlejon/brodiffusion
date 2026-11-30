@@ -72,16 +72,19 @@ int main() {
         };
 
         brass::verify::GpuMemorySafetyResult mem = brass::verify::verify_spirv_memory_safety(mod, opts);
-        std::printf("    %-20s status=%d global=%u align=%u shared=%u diag=\"%s\"\n",
+        brass::verify::BarrierUniformityResult bar = brass::verify::verify_spirv_barrier_uniformity(mod, opts);
+        std::printf("    %-20s status=%d global=%u align=%u shared=%u bar_ok=%d diag=\"%s\"\n",
                     name.c_str(),
                     static_cast<int>(mem.status),
                     mem.global_accesses_proven,
                     mem.alignments_proven,
                     mem.shared_accesses_proven,
+                    bar.is_uniform() ? 1 : 0,
                     mem.diagnostic.c_str());
         const bool mem_ok =
             !mem.is_counterexample() &&
             mem.violations.empty() &&
+            bar.is_uniform() &&
             (mem.is_safe() || mem.status == brass::verify::EquivStatus::Unknown) &&
             mem.global_accesses_proven >= 16;
         CHECK(mem_ok);
