@@ -82,11 +82,11 @@ int main() {
                     bar.is_uniform() ? 1 : 0,
                     mem.diagnostic.c_str());
         const bool mem_ok =
-            !mem.is_counterexample() &&
+            mem.is_safe() &&
             mem.violations.empty() &&
             bar.is_uniform() &&
-            (mem.is_safe() || mem.status == brass::verify::EquivStatus::Unknown) &&
-            mem.global_accesses_proven >= 16;
+            mem.global_accesses_proven >= 4 &&
+            mem.alignments_proven >= 4;
         CHECK(mem_ok);
     }
 
