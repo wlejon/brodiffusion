@@ -1,6 +1,7 @@
 // Static SPIR-V verification & memory-safety audit of brodiffusion Brass MIR GPU kernels.
 
 #include "brodiffusion/detail/flow_rope.h"
+#include "brodiffusion/detail/flow_rope_contract.h"
 
 #include <brass/target/spirv/spirv_binary_reader.hpp>
 #include <brass/target/spirv/spirv_ir.hpp>
@@ -55,21 +56,10 @@ int main() {
         CHECK(rep.barriers_uniform);
         CHECK(rep.div_sqrt_ok);
 
-        const std::uint32_t eb = (name == "flow_rope_f32") ? 4u : 2u;
-        brass::verify::GpuProverOptions opts;
+        brass::verify::GpuProverOptions opts =
+            brodiffusion::detail::flow_rope_kernel_contract(name == "flow_rope_f16")
+                .to_prover_options(2, 4000);
         opts.local_size_x = std::max(1u, rep.local_size[0]);
-        opts.loop_unroll_bound = 2;
-        opts.max_sat_conflicts = 4000;
-        opts.buffers = {
-            {0, 0, 4, eb, 16, -1, -1, 3},
-            {1, 0, 5, eb, 16, -1, -1, 1},
-            {2, 0, 4, 4, 16, 5, -1, 1},
-            {3, 0, 4, 4, 16, 5, -1, 1},
-        };
-        opts.param_constraints = {
-            {4, UINT32_MAX, 1, 0},
-            {5, UINT32_MAX, 1, 0},
-        };
 
         brass::verify::GpuMemorySafetyResult mem = brass::verify::verify_spirv_memory_safety(mod, opts);
         brass::verify::BarrierUniformityResult bar = brass::verify::verify_spirv_barrier_uniformity(mod, opts);

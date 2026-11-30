@@ -3,6 +3,7 @@
 // dispatched on brotensor's device stream via brotensor::interop.
 
 #include "brodiffusion/detail/flow_rope.h"
+#include "brodiffusion/detail/flow_rope_contract.h"
 #include "brodiffusion/detail/device.h"
 
 #include <brass/codegen/kernel_jit.hpp>
@@ -333,6 +334,29 @@ void flow_rope_tables_gpu(const bt::Tensor& delta_pos, const bt::Tensor& freqs_p
     const std::uint32_t u_f0 = static_cast<std::uint32_t>(f0);
     const std::uint32_t u_f1 = static_cast<std::uint32_t>(f1);
 
+    {
+        const auto tensor_bytes = [](const bt::Tensor& t, std::uint64_t eb) {
+            return static_cast<std::uint64_t>(std::max(0, t.size())) * eb;
+        };
+        const std::uint64_t in_eb = is_fp16 ? 2u : 4u;
+        const bool has_addr = dev.is_vulkan() || dev.is_cuda();
+        const brass::verify::GpuDispatchArg cargs[8] = {
+            brass::verify::GpuDispatchArg::buffer(tensor_bytes(delta_pos, in_eb), has_addr ? a_dp : 0u),
+            brass::verify::GpuDispatchArg::buffer(tensor_bytes(freqs_pi, in_eb), has_addr ? a_fr : 0u),
+            brass::verify::GpuDispatchArg::buffer(tensor_bytes(cos_out, 4u), has_addr ? a_cos : 0u),
+            brass::verify::GpuDispatchArg::buffer(tensor_bytes(sin_out, 4u), has_addr ? a_sin : 0u),
+            brass::verify::GpuDispatchArg::scalar(u_rows),
+            brass::verify::GpuDispatchArg::scalar(u_half),
+            brass::verify::GpuDispatchArg::scalar(u_f0),
+            brass::verify::GpuDispatchArg::scalar(u_f1),
+        };
+        std::string cerr;
+        if (!brass::verify::validate_gpu_dispatch_contract(
+                flow_rope_kernel_contract(is_fp16), cargs, &cerr)) {
+            throw std::runtime_error("flow_rope_tables_gpu contract violation: " + cerr);
+        }
+    }
+
     std::string err;
     if (dev.is_vulkan()) {
         const CompiledRope& cr = get_rope_kernel(is_fp16, BackendKind::Vulkan);
@@ -407,6 +431,23 @@ void flow_rope_tables_gpu(const bt::Tensor& delta_pos, const bt::Tensor& freqs_p
     }
 
     throw std::runtime_error("flow_rope_tables_gpu: unsupported GPU device");
+}
+
+brass::verify::GpuKernelContract flow_rope_kernel_contract(bool is_fp16) {
+    const std::uint32_t eb = is_fp16 ? 2u : 4u;
+    brass::verify::GpuKernelContract c;
+    c.local_size_x = 256;
+    c.buffers = {
+        {0, 0, 4, eb, 16, -1, -1, 3},
+        {1, 0, 5, eb, 16, -1, -1, 1},
+        {2, 0, 4, 4, 16, 5, -1, 1},
+        {3, 0, 4, 4, 16, 5, -1, 1},
+    };
+    c.param_constraints = {
+        {4, UINT32_MAX, 1, 0},
+        {5, UINT32_MAX, 1, 0},
+    };
+    return c;
 }
 
 std::vector<MirAuditShader> compile_flow_rope_spirv_for_audit() {
