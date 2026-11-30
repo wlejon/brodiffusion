@@ -11,7 +11,9 @@
 #include <brass/mir/module.hpp>
 #include <brass/target/msl_target.hpp>
 #include <brass/target/ptx_target.hpp>
+#include <brass/target/spirv/spirv_binary_reader.hpp>
 #include <brass/target/spirv_target.hpp>
+#include <brass/verify/gpu_proof_receipt.hpp>
 
 #include <brotensor/kernel_interop.h>
 
@@ -221,14 +223,20 @@ const CompiledRope& get_rope_kernel(bool is_fp16, BackendKind bk) {
         if (auto it = cache->map.find(key); it != cache->map.end()) return it->second;
     }
 
+    const brass::verify::GpuKernelContract contract = flow_rope_kernel_contract(is_fp16);
     const std::string sig = std::string("flow_rope_") + (is_fp16 ? "f16" : "f32") + ":opt1";
     CompiledRope cr;
     bool loaded = false;
     std::vector<std::uint8_t> blob;
     if (bk == BackendKind::Vulkan &&
         bt::interop::load_cached_blob("brodiffusion_spv", sig.c_str(), blob) &&
-        brass::target::deserialize_spirv_kernel(blob, cr.spv)) {
-        loaded = !cr.spv.words.empty();
+        brass::target::deserialize_spirv_kernel(blob, cr.spv) &&
+        !cr.spv.words.empty()) {
+        std::vector<std::uint8_t> rblob;
+        brass::verify::GpuProofReceipt rec;
+        loaded = bt::interop::load_cached_blob("brodiffusion_spv_receipt", sig.c_str(), rblob) &&
+                 brass::verify::deserialize_gpu_proof_receipt(rblob, rec) &&
+                 brass::verify::verify_gpu_proof_receipt(rec, cr.spv.words, contract, nullptr, true);
     } else if (bk == BackendKind::Cuda &&
                bt::interop::load_cached_blob("brodiffusion_ptx", (sig + ":sm_70").c_str(), blob)) {
         const auto* p = reinterpret_cast<const char*>(blob.data());
@@ -250,6 +258,8 @@ const CompiledRope& get_rope_kernel(bool is_fp16, BackendKind bk) {
         brass::GpuOptOptions gopt;
         gopt.opt_level = 1;
         gopt.enable_fma = true;
+        gopt.enable_proof_guided_opt = true;
+        gopt.contract = &contract;
         brass::optimize_gpu_function(*fn, mod, gopt);
 
         if (bk == BackendKind::Vulkan) {
@@ -258,8 +268,21 @@ const CompiledRope& get_rope_kernel(bool is_fp16, BackendKind bk) {
             opts.local_size_x = 256;
             opts.local_size_spec_constants = false;
             cr.spv = brass::target::SpirvTarget::compile(*fn, opts);
+            brass::spirv::Module spv_mod;
+            if (!brass::spirv::parse_binary(cr.spv.words, spv_mod)) {
+                throw std::runtime_error("brodiffusion: failed to parse compiled flow_rope SPIR-V");
+            }
+            const auto prover_opts = contract.to_prover_options(2, 4000);
+            const auto mem = brass::verify::verify_spirv_memory_safety(spv_mod, prover_opts);
+            const auto bar = brass::verify::verify_spirv_barrier_uniformity(spv_mod, prover_opts);
+            if (!mem.is_safe() || !bar.is_uniform()) {
+                throw std::runtime_error("brodiffusion: flow_rope SPIR-V verification failed");
+            }
+            const auto rec = brass::verify::issue_gpu_proof_receipt(cr.spv.words, contract, mem, bar);
             const auto enc = brass::target::serialize_spirv_kernel(cr.spv);
             (void)bt::interop::store_cached_blob("brodiffusion_spv", sig.c_str(), enc.data(), enc.size());
+            const auto rbytes = brass::verify::serialize_gpu_proof_receipt(rec);
+            (void)bt::interop::store_cached_blob("brodiffusion_spv_receipt", sig.c_str(), rbytes.data(), rbytes.size());
         } else if (bk == BackendKind::Cuda) {
             brass::target::PtxOptions opts;
             opts.sm_arch = "sm_70";
