@@ -11,10 +11,10 @@ than from Auburn's repo directly guarantees we match the exact revision upstream
 runs against, so a generated world's climate fields agree with upstream's for the
 same seed.
 
-**Not the same library as FastNoise2**, which bro vendors elsewhere for procedural
-terrain. Same author, different algorithms and different values for the same seed —
-they are not interchangeable, and using FastNoise2 here would silently produce a
-different planet.
+**Not the same noise as FastNoise2**, the source of brokernel's `std::noise`, which
+bro's procedural terrain uses. Same author, different algorithms and different
+values for the same seed — they are not interchangeable, and using `std::noise` here
+would silently produce a different planet.
 
 Do not edit. `scripts/terrain_synthetic_parity.sh` gates our sampling against
 `pyfastnoiselite` and would catch a drift, but only if this stays pristine.
