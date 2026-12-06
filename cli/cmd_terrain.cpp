@@ -2,8 +2,8 @@
 //
 // The map UNet forward, the tile-seeded portable RNG, the infinite-tensor
 // evaluator, the synthetic climate map, the Laplacian primitives, the coarse
-// world pipeline and the per-stage samplers. Each drives the matching
-// scripts/terrain_*_parity.sh against the PyTorch reference.
+// world pipeline and the per-stage samplers, dumping raw float outputs for
+// numerical verification.
 
 #include "commands.h"
 
@@ -183,8 +183,7 @@ int run_terrain_rng(int argc, char** argv) {
 
 // Run the infinite-tensor evaluator over a fixed two-node DAG whose compute
 // functions return only small integers, so every value — including the sums
-// produced when overlapping windows accumulate — is exact in float32 and can be
-// compared bit-for-bit against scripts/terrain_itensor_ref.py. See
+// produced when overlapping windows accumulate — is exact in float32. See
 // brodiffusion/terrain/infinite_tensor.h.
 //
 // The scenario mirrors terrain's real coarse->latent edge in miniature: A's
@@ -351,9 +350,8 @@ int run_terrain_synth(int argc, char** argv) {
     return 0;
 }
 
-// Exercise the Laplacian primitives on a deterministic input so
-// scripts/terrain_laplacian_parity.sh can drive the same data through
-// torchvision. These need a gate of their own: the composed elevation output is
+// Exercise the Laplacian primitives on a deterministic input for cross-checking
+// against reference implementations. These need a gate of their own: the composed elevation output is
 // nearly insensitive to them, because the sigma=5 blur that follows removes most
 // of what the resampling choice affects. A wrong resampler shows up here at 1e-1
 // and in the elevation at 1e-3, under its bar.
@@ -421,8 +419,7 @@ int run_terrain_laplacian(int argc, char** argv) {
 
 // The coarse world map over a requested cell range, as raw LE f32. Emits the
 // weight-normalized 6-channel form by default (what you would look at); --raw
-// emits the 7-channel weighted form the next stage consumes. Drives
-// scripts/terrain_coarse_parity.sh against the PyTorch WorldPipeline.
+// emits the 7-channel weighted form the next stage consumes.
 int run_terrain_coarse(int argc, char** argv) {
     namespace td = brodiffusion::terrain;
     const char* w  = arg_after(argc, argv, "--weights");
@@ -519,8 +516,7 @@ int run_terrain_coarse(int argc, char** argv) {
 
 // Full denoise for one terrain-diffusion stage: DPM-Solver++ for `coarse`,
 // TrigFlow consistency for `base` / `decoder`. Inputs are supplied as raw LE
-// f32 so scripts/terrain_sampler_parity.sh can drive the same noise through the
-// PyTorch reference and this port.
+// f32 so the same noise can be driven through both a reference and this port.
 int run_terrain_sample(int argc, char** argv) {
     namespace td = brodiffusion::terrain;
     const char* w   = arg_after(argc, argv, "--weights");   // converted -bro dir

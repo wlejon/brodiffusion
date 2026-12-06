@@ -65,4 +65,4 @@ for f in "${FILES[@]}"; do fetch "$f"; done
 echo; echo "Done -> $OUT_DIR"
 du -sh "$OUT_DIR" 2>/dev/null || true
 echo
-echo "Next: scripts/convert-terrain-diffusion.py --src \"$OUT_DIR\""
+echo "Next: bronze run scripts/convert-terrain-diffusion.js -- --src \"$OUT_DIR\""

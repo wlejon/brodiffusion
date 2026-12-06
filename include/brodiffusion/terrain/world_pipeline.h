@@ -106,7 +106,7 @@ class WorldPipeline {
 public:
     // `weights_dir` is a converted checkpoint directory (config.json,
     // coarse.safetensors, base.safetensors, decoder.safetensors,
-    // synthetic_map_stats.json) — see scripts/convert-terrain-diffusion.py.
+    // synthetic_map_stats.json) — see scripts/convert-terrain-diffusion.js.
     WorldPipeline(const std::string& weights_dir, std::uint64_t seed);
     ~WorldPipeline();
 

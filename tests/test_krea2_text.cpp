@@ -10,8 +10,6 @@
 //       real prompt, and asserts the (512*12, 2560) layout, dtype, mask
 //       structure (content rows then a 5-row suffix at 507..511), all-finite
 //       valid rows, zero filler rows, and determinism across two calls.
-//       Numerical parity vs diffusers is checked separately by
-//       scripts/krea2_text_parity.sh (not part of ctest).
 
 #define _CRT_SECURE_NO_WARNINGS   // std::getenv for the gated checkpoint path
 

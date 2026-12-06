@@ -12,8 +12,6 @@
 //       backbone INT8 (BF16 would not leave room next to anything else),
 //       encodes a real prompt, and asserts the (n_valid, 4096) layout, the
 //       all-ones mask, drop_idx bookkeeping, finiteness and determinism.
-//       Numerical parity vs diffusers is scripts/qwenimage21_text_parity.sh
-//       (not part of ctest).
 
 #define _CRT_SECURE_NO_WARNINGS   // std::getenv for the gated checkpoint path
 

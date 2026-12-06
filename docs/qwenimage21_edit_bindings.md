@@ -193,6 +193,3 @@ Against the fp32 diffusers reference, image-mode prompt encoding:
 End-to-end edit (brodiffusion INT8 DiT + INT8 TE vs BF16 diffusers, 512², 8
 steps, shared initial noise and shared resized condition image): final-latent
 cosine **0.999355**, rel L2 0.036, per-channel min 0.9937.
-
-Reproduce with `scripts/qwenimage21_text_parity.sh` (set `QI21_TEXT_IMAGE`)
-and `scripts/qwenimage21_edit_parity.sh`.

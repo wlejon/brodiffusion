@@ -11,9 +11,7 @@
 // Part 2 (gated): if weights/krea-2-raw/vae/diffusion_pytorch_model.safetensors
 // is present (BRODIFFUSION_WEIGHTS_DIR overrides the "weights" root), loads
 // the real Krea 2 / Qwen-Image VAE decoder and decodes a deterministic
-// synthetic latent, checking shape/finite/range/determinism. Numerical parity
-// against the diffusers reference is checked separately by
-// scripts/krea2_vae_parity.sh (not part of ctest).
+// synthetic latent, checking shape/finite/range/determinism.
 
 #include "brodiffusion/detail/compute.h"
 #include "brodiffusion/vae_qwenimage.h"

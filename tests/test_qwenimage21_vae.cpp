@@ -14,8 +14,7 @@
 // Part 2 (gated): if weights/qwen-image-2.1/vae/diffusion_pytorch_model.safetensors
 // is present (BRODIFFUSION_WEIGHTS_DIR overrides the "weights" root), loads
 // the real VAE and round-trips a synthetic RGBA image (encode -> decode),
-// checking the reconstruction correlates with the input. Numerical parity vs
-// diffusers main is scripts/qwenimage21_vae_parity.sh (not part of ctest).
+// checking the reconstruction correlates with the input.
 
 #include "brodiffusion/detail/compute.h"
 #include "brodiffusion/vae_qwenimage21.h"

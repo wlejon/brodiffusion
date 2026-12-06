@@ -9,8 +9,7 @@
 // Part 2 (gated on BRODIFFUSION_KREA2_DIT_REAL=1 AND the weights): loads the
 // real sharded 12.9B transformer and runs one forward. Opt-in because the BF16
 // model is ~24 GB — beyond a single 24 GB card — so it must run on a large-VRAM
-// or CPU host. Numerical parity vs diffusers is checked separately by
-// scripts/krea2_dit_parity.sh (FP32 both sides), not by ctest.
+// or CPU host.
 
 #define _CRT_SECURE_NO_WARNINGS
 

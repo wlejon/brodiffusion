@@ -6,8 +6,8 @@ downloaders and converters, CLI flags, architecture, and build options for
 
 Every model family is ported weight-for-weight from its Hugging Face `diffusers`
 or reference implementation and checked component-by-component (text encoder,
-denoiser, VAE, scheduler) within FP16/BF16 tolerance — see
-`scripts/*_parity.sh` and the reference cases in `tests/`.
+denoiser, VAE, scheduler) within FP16/BF16 tolerance — see the reference cases
+in `tests/`.
 
 ## Image Model Families
 
@@ -31,7 +31,7 @@ For Qwen-Image 2.1 reference/edit conditioning, see
 
 Three additional ports ship as **libraries only** (not wired into the CLI; drive
 them through their headers). Each is validated against its reference
-implementation (`scripts/*_parity.sh`).
+implementation.
 
 ### TripoSplat — single image → 3D Gaussian splats
 
@@ -130,7 +130,7 @@ script.
 
   ```bash
   scripts/download-terrain-diffusion.sh [--90m] [--out-dir DIR]
-  scripts/convert-terrain-diffusion.py [--src DIR] [--dst DIR]
+  bronze run scripts/convert-terrain-diffusion.js -- [--src DIR] [--dst DIR]
   ```
 
   `--src` defaults to `weights/terrain-diffusion-30m` and `--dst` to
@@ -139,9 +139,8 @@ script.
   inference time, so the converter pre-folds that normalisation and gain into
   flat `{coarse,base,decoder}.safetensors` alongside a resolved `config.json`.
   It also needs `synthetic_map_stats.json` — the quantile tables matching
-  synthetic climate fields onto Earth's real marginals, built once offline by
-  `scripts/build-terrain-synthetic-stats.py` (upstream derives them at runtime
-  from a WorldClim raster download).
+  synthetic climate fields onto Earth's real marginals (built offline from
+  ETOPO + WorldClim rasters).
 
 ## CLI Reference
 

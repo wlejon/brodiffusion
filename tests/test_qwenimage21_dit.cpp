@@ -16,8 +16,7 @@
 //
 // Part 4 (gated on BRODIFFUSION_QI21_DIT_REAL=1 AND the weights): loads the
 // real 2-shard 7.1B transformer with INT8 weight-only quantisation (so it fits
-// a 24 GB card) and runs one forward. Numerical parity vs diffusers is checked
-// separately by scripts/qwenimage21_dit_parity.sh, not by ctest.
+// a 24 GB card) and runs one forward.
 
 #define _CRT_SECURE_NO_WARNINGS
 
@@ -146,8 +145,7 @@ static void test_synthetic() {
     CHECK(v1 == download_any(out));
 
     // Multi-segment prefix (text / condition image / text) — the layout edit
-    // mode uses. Only structural checks here; numerical parity for the T2I
-    // layout is scripts/qwenimage21_dit_parity.sh.
+    // mode uses. Structural checks for the T2I layout.
     {
         const int ch = 2, cw = 2;
         std::vector<qd::QwenImage21Segment> segs(3);

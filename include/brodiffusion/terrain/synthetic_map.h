@@ -10,7 +10,7 @@
 // real elevation is bimodal (abyssal plain + continental shelf), real precipitation
 // is a hard-floored long tail. So each field is quantile-matched — remapped through
 // its own empirical CDF onto the marginal distribution of the real Earth, measured
-// once offline from ETOPO + WorldClim by scripts/build-terrain-synthetic-stats.py.
+// once offline from ETOPO + WorldClim rasters.
 // That remap is the whole trick: it costs one interpolation per pixel and turns
 // noise into something with a plausible planet's statistics.
 //
@@ -24,7 +24,7 @@
 // keeps the infinite world infinite.
 //
 // Upstream reference: terrain_diffusion/inference/synthetic_map.py and
-// perlin_transform.py. scripts/terrain_synthetic_parity.sh gates this against them.
+// perlin_transform.py.
 
 #pragma once
 
@@ -45,7 +45,7 @@ enum SyntheticChannel {
     kSyntheticChannels       = 5,
 };
 
-// The offline-measured statistics, as written by build-terrain-synthetic-stats.py.
+// Offline-measured statistics from ETOPO + WorldClim (`synthetic_map_stats.json`).
 // `noise_quantiles[c]` and `data_quantiles[c]` are the paired CDF knots for channel
 // c: noise value -> Earth value. Both are strictly increasing and the same length.
 struct SyntheticMapStats {

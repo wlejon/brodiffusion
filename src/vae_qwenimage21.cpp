@@ -151,8 +151,7 @@ std::vector<float> download_f32(const bt::Tensor& t) {
 
 // Parity debugging: when BRODIFFUSION_VAE_DUMP names a directory, every
 // stage boundary of encode()/decode() is written there as raw FP32
-// (<dir>/qi21_<enc|dec>_<name>.f32) for diffing against the reference
-// hooks in scripts/qwenimage21_vae_ref.py.
+// (<dir>/qi21_<enc|dec>_<name>.f32) for layer-by-layer reference diffing.
 void maybe_dump(const char* name, const bt::Tensor& t) {
     const char* dir = std::getenv("BRODIFFUSION_VAE_DUMP");
     if (!dir || !dir[0]) return;

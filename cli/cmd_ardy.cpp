@@ -2,8 +2,8 @@
 //
 // Motion rep codec, FSQ detokenizer, denoiser backbone, single-window sampler,
 // autoregressive generator, and the LLM2Vec text conditioner. Each reads fixed
-// inputs (raw f32/f64 or 1-D .npy) and dumps its result for the matching
-// scripts/ardy_*_parity.sh to diff against the PyTorch reference.
+// inputs (raw f32/f64 or 1-D .npy) and dumps its result for numerical diffing
+// against a reference run.
 
 #include "commands.h"
 
@@ -105,8 +105,7 @@ std::vector<float> load_raw_f32(const char* path, size_t n) {
 
 // Reads float64 local rotation matrices + root positions, runs the ARDY motion
 // codec forward (features) and inverse (posed joints + recovered local rots),
-// and dumps all three as raw float64 to diff against the PyTorch reference
-// (scripts/ardy_motionrep_ref.py).
+// and dumps all three as raw float64 for numerical diffing.
 int run_ardy_motionrep_fwd(int argc, char** argv) {
     const char* lr = arg_after(argc, argv, "--local-rots");
     const char* rp = arg_after(argc, argv, "--root-pos");

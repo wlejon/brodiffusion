@@ -16,5 +16,4 @@ bro's procedural terrain uses. Same author, different algorithms and different
 values for the same seed — they are not interchangeable, and using `std::noise` here
 would silently produce a different planet.
 
-Do not edit. `scripts/terrain_synthetic_parity.sh` gates our sampling against
-`pyfastnoiselite` and would catch a drift, but only if this stays pristine.
+Do not edit; keep this pristine so sampling matches upstream `pyfastnoiselite`.

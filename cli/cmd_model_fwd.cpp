@@ -2,8 +2,7 @@
 //
 // Each of these runs ONE sub-module (text encoder, VAE, DiT) on fixed inputs
 // read from raw little-endian float32 files and dumps the result the same way,
-// so the matching scripts/*_parity.sh can diff it against a diffusers
-// reference. They are deliberately absent from usage() — they exist for the
+// for numerical diffing against a reference run. They are deliberately absent from usage() — they exist for the
 // parity gates, not for end users.
 
 #include "commands.h"
@@ -238,7 +237,7 @@ int run_t5(int argc, char** argv) {
 }
 
 // Run ONE PixArtDenoiser forward on fixed inputs read from raw float32 files,
-// dump the epsilon. Diffed against scripts/pixart_ref.py.
+// dump the epsilon.
 int run_pixart_fwd(int argc, char** argv) {
     const char* w  = arg_after(argc, argv, "--weights");
     const char* lp = arg_after(argc, argv, "--latent");
@@ -284,7 +283,7 @@ int run_pixart_fwd(int argc, char** argv) {
 }
 
 // Run ONE Qwen-Image VAE (Krea 2) decode on a fixed latent read from a raw
-// float32 file, dump the RGB output. Diffed against scripts/krea2_vae_ref.py.
+// float32 file, dump the RGB output.
 int run_krea2_vae_fwd(int argc, char** argv) {
     const char* w  = arg_after(argc, argv, "--weights");
     const char* lp = arg_after(argc, argv, "--latent");
@@ -331,7 +330,6 @@ int run_krea2_vae_fwd(int argc, char** argv) {
 //           (latent (z_dim,H,W) raw pipeline scale -> RGBA (4,16H,16W))
 //   encode: --weights <vae.safetensors> --image <f32> --out <f32> --H --W
 //           (RGBA (4,H,W) in [-1,1] -> latent (z_dim,H/16,W/16), mean sample)
-// Diffed against scripts/qwenimage21_vae_ref.py.
 int run_qi21_vae_fwd(int argc, char** argv) {
     const char* w  = arg_after(argc, argv, "--weights");
     const char* lp = arg_after(argc, argv, "--latent");
@@ -453,7 +451,7 @@ int run_qi21_vae_fwd(int argc, char** argv) {
 
 // Run the Krea 2 text-conditioning pathway (Qwen3-VL tapped hidden states →
 // fusion input tensors) for one prompt and dump prompt_embeds (and optionally
-// the validity mask) as raw float32. Diffed against scripts/krea2_text_ref.py.
+// the validity mask) as raw float32.
 int run_krea2_text_fwd(int argc, char** argv) {
     const char* wdir = arg_after(argc, argv, "--weights-dir");
     const char* tdir = arg_after(argc, argv, "--tokenizer-dir");
@@ -529,8 +527,7 @@ int run_krea2_text_fwd(int argc, char** argv) {
 
 // Run the Qwen-Image 2.1 text-conditioning pathway (prompt -> the Qwen3-VL-8B
 // last-hidden-state rows the DiT's txt_in consumes) and dump the embeddings,
-// the validity mask and the token ids. Diffed against
-// scripts/qwenimage21_text_ref.py.
+// the validity mask and the token ids.
 int run_qi21_text_fwd(int argc, char** argv) {
     const char* wdir = arg_after(argc, argv, "--weights-dir");
     const char* tdir = arg_after(argc, argv, "--tokenizer-dir");
@@ -681,7 +678,7 @@ int run_qi21_text_fwd(int argc, char** argv) {
 
 // Run ONE Krea2 DiT forward on fixed inputs (packed latent, stage-1
 // conditioning, timestep, packed grid) read from raw float32 files, dump the
-// velocity. Diffed against scripts/krea2_dit_ref.py. Sharded checkpoint
+// velocity. Sharded checkpoint
 // (--weights-dir holds config.json + the diffusion_pytorch_model shards).
 int run_krea2_fwd(int argc, char** argv) {
     const char* wdir = arg_after(argc, argv, "--weights-dir");
@@ -750,8 +747,7 @@ int run_krea2_fwd(int argc, char** argv) {
 
 // Run ONE (or two consecutive) Qwen-Image 2.1 DiT forward(s) on fixed inputs —
 // packed latent, Qwen3-VL text hidden states, timestep, latent token grid —
-// read from raw float32 files, dump the velocity. Diffed against
-// scripts/qwenimage21_dit_ref.py.
+// read from raw float32 files, dump the velocity.
 //
 // With --steps 2 the first forward extracts the prefix KV cache and the second
 // decodes from it: --out receives step 1's velocity and --out2 step 2's, so

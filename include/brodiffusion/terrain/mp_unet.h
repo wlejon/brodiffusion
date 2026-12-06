@@ -18,7 +18,7 @@
 //   * a constant all-ones channel is appended to the input to stand in for the
 //     bias the network is otherwise denied.
 //
-// WEIGHTS ARE PRE-FOLDED. scripts/convert-terrain-diffusion.py has already
+// WEIGHTS ARE PRE-FOLDED. scripts/convert-terrain-diffusion.js has already
 // applied MPConv's inference-time weight transform (the normalise + 1/sqrt(fan)
 // scale) and folded the scalar `out_gain` / per-block `emb_gain` parameters
 // into out_conv.weight and emb_linear.weight. So every MPConv here is a PLAIN
