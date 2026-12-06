@@ -5,6 +5,7 @@
 #include "host_diffusion_internal.h"
 #include "api.h"
 
+#include <brotensor/api.h>
 #include <brotensor/ops/elementwise.h>
 
 #include "embed/embed_access.h"
@@ -122,8 +123,23 @@ Value makeUint8ClampedArray(const uint8_t* data, size_t count) {
     return arr;
 }
 
-Value makeImageResult(const std::vector<float>& nchw, int H, int W, bool includeFp32) {
+Value makeImageResult(const std::vector<float>& nchw, int H, int W, bool includeFp32,
+                      bool outputTensor) {
     const int plane = H * W;
+    if (outputTensor) {
+        std::vector<float> rgba(static_cast<size_t>(4) * plane);
+        for (int i = 0; i < plane; ++i) {
+            for (int c = 0; c < 3; ++c) {
+                float v = nchw[static_cast<size_t>(c) * plane + i] * 0.5f + 0.5f;
+                if (v < 0.0f) v = 0.0f;
+                else if (v > 1.0f) v = 1.0f;
+                rgba[static_cast<size_t>(4) * i + c] = v;
+            }
+            rgba[static_cast<size_t>(4) * i + 3] = 1.0f;
+        }
+        brotensor::Tensor t = brotensor::Tensor::from_host(rgba.data(), H * W, 4);
+        return brotensor::api::createGpuTensorValue(std::move(t));
+    }
     std::vector<uint8_t> rgba(static_cast<size_t>(4) * plane);
     for (int i = 0; i < plane; ++i) {
         for (int c = 0; c < 3; ++c) {
@@ -188,6 +204,11 @@ std::vector<float> downloadTensorFloats(const brotensor::Tensor& t) {
 }
 
 bool tensorFromJs(Value v, brotensor::Tensor& out) {
+    if (auto* gt = brotensor::api::getTensorFromHandle(v)) {
+        if (!gt->data || gt->size() == 0) return false;
+        out = gt->clone();
+        return true;
+    }
     if (!ev::isObject(v)) return false;
     ev::Persistent root(v);  // each read below allocates
     int rows = 0, cols = 0;
@@ -260,10 +281,16 @@ brodiffusion::pipeline::GenerateOptions parseGenerateOptions(Value v) {
     // initNoise: Float32Array of raw N(0,1) values, NCHW flat.
     {
         Value nv = ev::getProperty(root.get(), "initNoise");
-        const float* noiseData = nullptr;
-        size_t noiseCount = 0;
-        if (readFloat32Array(nv, noiseData, noiseCount) && noiseCount > 0) {
-            o.init_noise.assign(noiseData, noiseData + noiseCount);
+        if (auto* gt = brotensor::api::getTensorFromHandle(nv)) {
+            if (gt->data && gt->size() > 0) {
+                o.init_noise = downloadTensorFloats(*gt);
+            }
+        } else {
+            const float* noiseData = nullptr;
+            size_t noiseCount = 0;
+            if (readFloat32Array(nv, noiseData, noiseCount) && noiseCount > 0) {
+                o.init_noise.assign(noiseData, noiseData + noiseCount);
+            }
         }
     }
 
@@ -308,11 +335,41 @@ brodiffusion::pipeline::GenerateOptions parseGenerateOptions(Value v) {
                 propInt(e.get(), "width", ci.W);
                 propInt(e.get(), "height", ci.H);
                 propInt(e.get(), "channels", ci.channels);
-                Value pv = ev::getProperty(e.get(), "pixels");
-                const float* px = nullptr;
-                size_t n = 0;
-                if (readFloat32Array(pv, px, n) && n > 0) {
-                    ci.pixels.assign(px, px + n);
+                Value tv = ev::getProperty(e.get(), "tensor");
+                if (auto* gt = brotensor::api::getTensorFromHandle(tv); gt && gt->data && gt->size() > 0) {
+                    const auto host = downloadTensorFloats(*gt);
+                    if (ci.W > 0 && ci.H > 0) {
+                        const size_t plane = static_cast<size_t>(ci.W) * static_cast<size_t>(ci.H);
+                        if (gt->cols == 4 && static_cast<size_t>(gt->rows) == plane) {
+                            ci.channels = 3;
+                            ci.pixels.resize(3 * plane);
+                            for (size_t i = 0; i < plane; ++i) {
+                                for (int c = 0; c < 3; ++c) {
+                                    ci.pixels[static_cast<size_t>(c) * plane + i] = host[i * 4 + c];
+                                }
+                            }
+                        } else if (gt->cols == 3 && static_cast<size_t>(gt->rows) == plane) {
+                            ci.channels = 3;
+                            ci.pixels.resize(3 * plane);
+                            for (size_t i = 0; i < plane; ++i) {
+                                for (int c = 0; c < 3; ++c) {
+                                    ci.pixels[static_cast<size_t>(c) * plane + i] = host[i * 3 + c];
+                                }
+                            }
+                        } else {
+                            if (ci.channels <= 0) ci.channels = 3;
+                            ci.pixels = host;
+                        }
+                    } else {
+                        ci.pixels = host;
+                    }
+                } else {
+                    Value pv = ev::getProperty(e.get(), "pixels");
+                    const float* px = nullptr;
+                    size_t n = 0;
+                    if (readFloat32Array(pv, px, n) && n > 0) {
+                        ci.pixels.assign(px, px + n);
+                    }
                 }
             }
             o.condition_images.push_back(std::move(ci));

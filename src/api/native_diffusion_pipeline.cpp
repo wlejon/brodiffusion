@@ -54,7 +54,7 @@ struct DiffusionWork {
     std::atomic<bool> finished{false};
     std::vector<float> nchw;
     int height = 0, width = 0;
-    bool includeFp32 = false, cancelled = false;
+    bool includeFp32 = false, outputTensor = false, cancelled = false;
     std::string error;
 };
 
@@ -132,7 +132,8 @@ void tickDiffusionAsync() {
 
         ev::Persistent result(ev::null());
         if (!cancelled && err.empty() && !job->work->nchw.empty()) {
-            result.set(makeImageResult(job->work->nchw, job->work->height, job->work->width, job->work->includeFp32));
+            result.set(makeImageResult(job->work->nchw, job->work->height, job->work->width,
+                                       job->work->includeFp32, job->work->outputTensor));
         } else if (cancelled) {
             ObjectBuilder b;
             b.set("cancelled", true);
@@ -174,7 +175,7 @@ void shutdownDiffusionAsync() {
 // allocated (parseGenerateOptions) since it was handed them.
 static Value dispatchGenerateAsync(const ev::Persistent& self, PipelineWrapper* w, std::string prompt,
                                   brodiffusion::pipeline::GenerateOptions opts,
-                                  bool includeFp32, const ev::Persistent& onDone) {
+                                  bool includeFp32, bool outputTensor, const ev::Persistent& onDone) {
     if (w->busy.exchange(true, std::memory_order_acq_rel)) {
         return ev::throwError(kPipelineBusy);
     }
@@ -182,6 +183,7 @@ static Value dispatchGenerateAsync(const ev::Persistent& self, PipelineWrapper* 
     work->height = opts.height;
     work->width = opts.width;
     work->includeFp32 = includeFp32;
+    work->outputTensor = outputTensor;
 
     auto job = std::make_unique<DiffusionJob>();
     job->work = work;
@@ -253,6 +255,7 @@ Value pipelineGenerate(Value thisVal, std::span<const Value> args) {
     std::string prompt = ev::toUtf8(args[0]);
     ev::Persistent opt(args.size() > 1 ? args[1] : ev::undefined());
     const bool includeFp32 = propBool(opt.get(), "includeFp32");
+    const bool outputTensor = propBool(opt.get(), "outputTensor");
     auto opts = parseGenerateOptions(opt.get());
     if (PathRefusal r = checkImagesAccess(opts)) return throwRefusal(r);
     try {
@@ -265,7 +268,8 @@ Value pipelineGenerate(Value thisVal, std::span<const Value> args) {
     const bool isAsync = ev::isFunction(onDone.get()) || propBool(opt.get(), "async");
 
     if (isAsync) {
-        return dispatchGenerateAsync(self, w, std::move(prompt), std::move(opts), includeFp32, onDone);
+        return dispatchGenerateAsync(self, w, std::move(prompt), std::move(opts),
+                                     includeFp32, outputTensor, onDone);
     }
 
     try {
@@ -274,7 +278,7 @@ Value pipelineGenerate(Value thisVal, std::span<const Value> args) {
             return w->cancel_requested.load(std::memory_order_relaxed);
         };
         std::vector<float> nchw = w->pipeline->generate(prompt, opts);
-        return makeImageResult(nchw, opts.height, opts.width, includeFp32);
+        return makeImageResult(nchw, opts.height, opts.width, includeFp32, outputTensor);
     } catch (const brodiffusion::pipeline::GenerateCancelled&) {
         ObjectBuilder b;
         b.set("cancelled", true);
@@ -296,6 +300,7 @@ Value pipelineGenerateAsync(Value thisVal, std::span<const Value> args) {
     std::string prompt = ev::toUtf8(args[0]);
     ev::Persistent opt(args.size() > 1 ? args[1] : ev::undefined());
     const bool includeFp32 = propBool(opt.get(), "includeFp32");
+    const bool outputTensor = propBool(opt.get(), "outputTensor");
     auto opts = parseGenerateOptions(opt.get());
     if (PathRefusal r = checkImagesAccess(opts)) return throwRefusal(r);
     try {
@@ -305,7 +310,8 @@ Value pipelineGenerateAsync(Value thisVal, std::span<const Value> args) {
     }
     ev::Persistent onDone(ev::isObject(opt.get()) ? ev::getProperty(opt.get(), "onDone") : ev::undefined());
 
-    return dispatchGenerateAsync(self, w, std::move(prompt), std::move(opts), includeFp32, onDone);
+    return dispatchGenerateAsync(self, w, std::move(prompt), std::move(opts),
+                                 includeFp32, outputTensor, onDone);
 }
 
 Value pipelineTextToImage(Value thisVal, std::span<const Value> args) {
@@ -320,6 +326,7 @@ Value generateWithImages(const ev::Persistent& self, PipelineWrapper* w, const s
     if (!w->weights_loaded) return ev::throwError(label + ": call loadWeights() first");
     if (w->busy.load(std::memory_order_acquire)) return ev::throwError(kPipelineBusy);
     const bool includeFp32 = propBool(opt.get(), "includeFp32");
+    const bool outputTensor = propBool(opt.get(), "outputTensor");
     auto opts = parseGenerateOptions(opt.get());
     opts.init_image_path = initPath;
     if (!maskPath.empty()) opts.mask_image_path = maskPath;
@@ -334,7 +341,7 @@ Value generateWithImages(const ev::Persistent& self, PipelineWrapper* w, const s
     const bool isAsync = ev::isFunction(onDone.get()) || propBool(opt.get(), "async");
 
     if (isAsync) {
-        return dispatchGenerateAsync(self, w, prompt, std::move(opts), includeFp32, onDone);
+        return dispatchGenerateAsync(self, w, prompt, std::move(opts), includeFp32, outputTensor, onDone);
     }
 
     try {
@@ -343,7 +350,7 @@ Value generateWithImages(const ev::Persistent& self, PipelineWrapper* w, const s
             return w->cancel_requested.load(std::memory_order_relaxed);
         };
         std::vector<float> nchw = w->pipeline->generate(prompt, opts);
-        return makeImageResult(nchw, opts.height, opts.width, includeFp32);
+        return makeImageResult(nchw, opts.height, opts.width, includeFp32, outputTensor);
     } catch (const brodiffusion::pipeline::GenerateCancelled&) {
         ObjectBuilder b;
         b.set("cancelled", true);

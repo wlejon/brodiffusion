@@ -22,6 +22,7 @@ target_include_directories(brodiffusion_api PUBLIC
 target_link_libraries(brodiffusion_api PUBLIC
     brodiffusion
     brotensor
+    brotensor_api
     brovisionml
     bronze_runtime_shared
 )

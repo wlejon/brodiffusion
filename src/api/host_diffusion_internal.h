@@ -118,7 +118,8 @@ Value makeTriposplatNamespace();
 
 Value makeFloat32Array(const float* data, size_t count);
 Value makeUint8ClampedArray(const uint8_t* data, size_t count);
-Value makeImageResult(const std::vector<float>& nchw, int H, int W, bool includeFp32 = false);
+Value makeImageResult(const std::vector<float>& nchw, int H, int W, bool includeFp32 = false,
+                      bool outputTensor = false);
 
 bool readFloat32Array(Value val, const float*& outData, size_t& outCount);
 bool readUint8Array(Value val, const uint8_t*& outData, size_t& outCount);
