@@ -1,8 +1,8 @@
 # brodiffusion Models, CLI & Build Reference
 
-Complete catalog of diffusion families, library-only modalities, weight
-downloaders and converters, CLI flags, architecture, and build options for
-`brodiffusion`.
+Complete catalog of diffusion families, additional modalities, weight
+downloaders and converters, CLI flags, standalone tools, architecture, and build
+options for `brodiffusion`.
 
 Every model family is ported weight-for-weight from its Hugging Face `diffusers`
 or reference implementation and checked component-by-component (text encoder,
@@ -27,11 +27,13 @@ against a downloaded diffusers model directory; the loader reads
 For Qwen-Image 2.1 reference/edit conditioning, see
 [qwenimage21_edit_bindings.md](qwenimage21_edit_bindings.md).
 
-## Library-Only Modalities
+## Additional Modalities (3D, Motion, Terrain)
 
-Three additional ports ship as **libraries only** (not wired into the CLI; drive
-them through their headers). Each is validated against its reference
-implementation.
+Three additional ports extend beyond 2D image generation. **TripoSplat** has no
+CLI subcommand (drive it through its C++ headers or `bro.triposplat`); **ARDY**
+and **terrain-diffusion** expose both C++ headers and `ardy-*` / `terrain-*`
+CLI subcommands (and terrain is also exposed through `brodiffusion_api`). Each
+is validated against its reference implementation.
 
 ### TripoSplat — single image → 3D Gaussian splats
 
@@ -94,7 +96,12 @@ scripts/download-weights.sh sana-sprint-1.6b
 scripts/download-weights.sh pixart-sigma        # PixArt-Sigma-XL-2-1024-MS
 scripts/download-weights.sh krea-2-raw          # Krea 2 (real CFG, 28 steps)
 scripts/download-weights.sh krea-2-turbo        # Krea 2 Turbo (distilled, no CFG, 8 steps)
+scripts/download-weights.sh krea-2-loras        # Krea 2 style LoRAs
 ```
+
+`scripts/download-weights.ps1` (Windows) supports the core subset (`sd15`,
+`lcm-dreamshaper`, `clip-vit-l-14`, `flux-schnell`, `t5-xxl`,
+`controlnet-canny`, `controlnet-depth`, `controlnet-openpose`):
 
 ```powershell
 pwsh scripts/download-weights.ps1 -Model sd15
@@ -102,10 +109,14 @@ pwsh scripts/download-weights.ps1 -Model lcm-dreamshaper
 pwsh scripts/download-weights.ps1 -Model clip-vit-l-14
 ```
 
+For **Qwen-Image 2.1**, place the Hugging Face `Qwen/Qwen-Image-2.1` diffusers
+directory at `weights/qwen-image-2.1/` (`processor/`, `text_encoder/`,
+`transformer/`, `vae/`).
+
 For rate-limited repos, export `HF_TOKEN=hf_...` before running the `.sh`
 script.
 
-### Library-Only Modality Weights
+### 3D, Motion & Terrain Weights
 
 - **TripoSplat** (the image-encoder half is fetched by `brovisionml`):
 
@@ -154,7 +165,8 @@ brodiffusion --version
 
 brodiffusion txt2img --model <dir> --prompt "a cat astronaut" --out cat.png \
                      [--negative <text>] [--steps N] [--cfg F] \
-                     [--width N] [--height N] [--seed N]
+                     [--width N] [--height N] [--seed N] \
+                     [--image <png>]... [--output-resolution N] [--no-jit]
 ```
 
 SD1.5 also accepts explicit per-component files instead of `--model`, plus
@@ -187,7 +199,34 @@ brodiffusion bench    --text <st> --unet <st> --vae <st> \
                       [--scheduler ddim|lcm] [--lora <path>[:<scale>]]...
 ```
 
+Additional component, terrain, and ARDY subcommands on the `brodiffusion` CLI:
+
+- **Single-component forward/parity drivers:** `pixart-fwd`, `krea2-vae-fwd`,
+  `krea2-text-fwd`, `krea2-fwd`, `qi21-vae-fwd`, `qi21-text-fwd`, `qi21-fwd`.
+- **Terrain drivers:** `terrain-unet-fwd`, `terrain-laplacian`,
+  `terrain-coarse`, `terrain-sample`, `terrain-rng`, `terrain-synth`,
+  `terrain-itensor`.
+- **ARDY motion drivers:** `ardy-motionrep-fwd`, `ardy-fsq-detok`,
+  `ardy-backbone-fwd`, `ardy-denoiser-fwd`, `ardy-sample`, `ardy-generate`,
+  `ardy-detok-motion`, `ardy-text-feat`.
+
+Standalone benchmark/diagnostic executables built alongside the CLI (when
+`BRODIFFUSION_CLI=ON`):
+
+- `dit_race` (`tools/dit_race.cpp`) — DiT-only nondeterminism harness (no
+  T5/VAE) for `compute-sanitizer` race checks.
+- `bench_krea2_kernels` (`tools/bench_krea2_kernels.cpp`) — Krea 2 kernel-shape
+  microbenchmark (GEMM / flash-attention attribution).
+- `bench_terrain` (`tools/bench_terrain.cpp`) — per-UNet microbenchmark and
+  end-to-end `WorldPipeline` timing harness.
+
 ### Notable Flags & Output
+
+- `--image <png>` (repeatable) and `--output-resolution N`: Qwen-Image 2.1
+  condition/reference image inputs (canvas aspect derives from the last image at
+  `--output-resolution`, default `1024`, when `--width`/`--height` are omitted).
+- `--no-jit`: global flag accepted by every subcommand; disables trace-JIT
+  fusion sites and runs eager op sequences instead.
 
 - `--lora <path>[:<scale>]`: merges a LoRA into the loaded weights before
   generation (repeatable, scale defaults to `1.0`, may be negative). Both
@@ -228,17 +267,18 @@ Metal, or Vulkan — with no rebuild required.
 | `BROTENSOR_WITH_CUDA` | `OFF` | Build `brotensor` with the CUDA GPU backend |
 | `BROTENSOR_WITH_METAL` | `OFF` | Build `brotensor` with the Metal GPU backend |
 | `BROTENSOR_WITH_VULKAN` | `OFF` | Build `brotensor` with the Vulkan GPU backend (needs Vulkan headers/loader) |
-| `BRODIFFUSION_CLI` | on when top-level | Build the `brodiffusion` CLI |
-| `BRODIFFUSION_KREA2_CAPI` | on when top-level | Build `krea2_capi`, a flat C API DLL over Krea 2 components for research bindings |
-| `BRODIFFUSION_QWENIMAGE21_CAPI` | on when top-level | Build the research C API DLL for Qwen-Image 2.1 |
+| `BRODIFFUSION_CLI` | on when top-level | Build `brodiffusion` CLI plus `dit_race`, `bench_krea2_kernels`, and `bench_terrain` |
+| `BRODIFFUSION_KREA2_CAPI` | on when top-level | Build `krea2_capi`, a flat C API shared library over Krea 2 components for research bindings |
+| `BRODIFFUSION_QWENIMAGE21_CAPI` | on when top-level | Build `qwenimage21_capi`, the research C API shared library for Qwen-Image 2.1 |
 | `BRODIFFUSION_ENABLE_API` | `ON` | Build `brodiffusion_api`, the `bronze` JavaScript binding `bro` links (needs `bronze` + `brass`) |
 | `BRODIFFUSION_TESTS` | `ON` | Build the test suite (runs when `brodiffusion` is the top-level project) |
+| `BRODIFFUSION_COVERAGE` | `OFF` | Enable `-O0 -g --coverage` instrumentation (GCC/Clang) |
 | `BRODIFFUSION_INSTALL` | `OFF` | Generate `install` / `find_package` targets |
 
 ### Dependency Resolution & Workspace Layout
 
-Each dependency is pinned to a commit in `CMakeLists.txt` (`bro_dependency()`,
-`cmake/bro_deps.cmake`) and resolves in ecosystem order:
+Each ecosystem dependency is declared via `bro_dependency()` in
+`CMakeLists.txt` (`cmake/bro_deps.cmake`) and resolves in ecosystem order:
 
 1. An existing target (a superbuild such as `bro` added it) wins.
 2. A working tree beside this repo, `../<name>` (override with
@@ -273,8 +313,9 @@ against the same `bronze` as the program that loads it; pass
 Krea 2 / Qwen-Image hooks, terrain) and `bro.triposplat`. See `bro`'s
 [diffusion-api.js](https://github.com/wlejon/bro/blob/main/docs/diffusion-api.js),
 [diffusion-control-api.js](https://github.com/wlejon/bro/blob/main/docs/diffusion-control-api.js),
+[triposplat-api.js](https://github.com/wlejon/bro/blob/main/docs/triposplat-api.js),
 and
-[triposplat-api.js](https://github.com/wlejon/bro/blob/main/docs/triposplat-api.js).
+[terrain-api.js](https://github.com/wlejon/bro/blob/main/docs/terrain-api.js).
 
 ### Platforms & CI
 

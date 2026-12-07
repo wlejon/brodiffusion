@@ -4,14 +4,14 @@
 [![CodeQL](https://github.com/wlejon/brodiffusion/actions/workflows/codeql.yml/badge.svg)](https://github.com/wlejon/brodiffusion/actions/workflows/codeql.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Diffusion-model inference written from scratch in C++20 — text-to-image via
-CLI, plus image-to-3D, text-to-motion, and terrain generation as libraries.
-Part of the
+Diffusion-model inference written from scratch in C++20 — text/reference-to-image,
+text-to-motion, and terrain generation via CLI and library, plus image-to-3D
+Gaussian splats as a library. Part of the
 [bro ecosystem](https://github.com/wlejon/bro/blob/main/docs/ecosystem.md).
 
-Inside [bro](https://github.com/wlejon/bro), it backs `bro.diffusion` and
-`bro.triposplat`. Built on `brotensor`, `bromath`, `brolm`, `broimage`, and
-`brovisionml`.
+Inside [bro](https://github.com/wlejon/bro), it backs `bro.diffusion`
+(including terrain) and `bro.triposplat`. Built on `brotensor`, `bromath`,
+`brolm`, `broimage`, and `brovisionml`.
 
 Every model is ported weight-for-weight from Hugging Face `diffusers` and
 validated component-by-component. Runtime dispatch selects CPU (FP32) or GPU
@@ -27,9 +27,9 @@ validated component-by-component. Runtime dispatch selects CPU (FP32) or GPU
 | **PixArt-Sigma** | text → image | CLI + library | T5-XXL + ada-norm DiT, DPM-Solver++ (2M), native 1024px |
 | **Krea 2 (Raw / Turbo)** | text → image | CLI + library | Qwen3-VL + single-stream DiT, live-rescale LoRA, optional INT8 |
 | **Qwen-Image 2.1** | text / ref → image | CLI + library | Qwen3-VL-8B + block-causal DiT, 16x RGBA VAE, INT8 default on GPU |
-| **TripoSplat** | image → 3D splats | library (`triposplat/`) | Flux.2 VAE + flow DiT + `OctreeGaussianDecoder` (up to 262k splats) |
-| **ARDY** | text → motion | library (`ardy/`) | Unitree G1 autoregressive motion via FSQ + LLM2Vec (414-dim) |
-| **terrain-diffusion** | seed → terrain | library (`terrain/`) | Infinite tile-cached EDM2 elevation + climate (`WorldPipeline`) |
+| **TripoSplat** | image → 3D splats | library (`triposplat/`) + JS API | Flux.2 VAE + flow DiT + `OctreeGaussianDecoder` (up to 262k splats) |
+| **ARDY** | text → motion | CLI (`ardy-*`) + library (`ardy/`) | Unitree G1 autoregressive motion via FSQ + LLM2Vec (414-dim) |
+| **terrain-diffusion** | seed → terrain | CLI (`terrain-*`) + library (`terrain/`) + JS API | Infinite tile-cached EDM2 elevation + climate (`WorldPipeline`) |
 
 See [docs/models.md](docs/models.md) for full architecture notes, download
 scripts, converters, and CLI flag reference.
@@ -78,7 +78,8 @@ Key CMake options (full table and workspace layout in
 | `BROTENSOR_WITH_CUDA` / `_METAL` / `_VULKAN` | `OFF` | Enable GPU backend in `brotensor` |
 | `BRODIFFUSION_CLI` / `_TESTS` | `ON` standalone | Build the `brodiffusion` CLI and test suite |
 | `BRODIFFUSION_ENABLE_API` | `ON` | Build `brodiffusion_api` (`bronze` JS bindings) |
-| `BRODIFFUSION_KREA2_CAPI` / `_QWENIMAGE21_CAPI` | `ON` standalone | Flat C API DLLs for Krea 2 / Qwen-Image 2.1 |
+| `BRODIFFUSION_KREA2_CAPI` / `_QWENIMAGE21_CAPI` | `ON` standalone | Flat C API shared libraries for Krea 2 / Qwen-Image 2.1 |
+| `BRODIFFUSION_COVERAGE` | `OFF` | Instrument build for gcov / llvm-cov coverage (GCC/Clang) |
 | `BRODIFFUSION_INSTALL` | `OFF` | Generate `install` / `find_package` targets |
 
 Tests needing downloaded weights or a GPU skip when absent. CI covers CPU
@@ -93,7 +94,8 @@ builds on Linux (GCC, Clang), Windows (MSVC), and macOS (Apple Silicon).
 - JavaScript API (`bro`):
   [diffusion-api.js](https://github.com/wlejon/bro/blob/main/docs/diffusion-api.js),
   [diffusion-control-api.js](https://github.com/wlejon/bro/blob/main/docs/diffusion-control-api.js),
-  [triposplat-api.js](https://github.com/wlejon/bro/blob/main/docs/triposplat-api.js).
+  [triposplat-api.js](https://github.com/wlejon/bro/blob/main/docs/triposplat-api.js),
+  [terrain-api.js](https://github.com/wlejon/bro/blob/main/docs/terrain-api.js).
 
 ## License
 

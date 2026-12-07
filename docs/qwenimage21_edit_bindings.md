@@ -114,7 +114,7 @@ Everything in the existing qwenImage21 research block keeps working across an
 edit prefix: `qwenImage21ScalePrefixKv` now addresses the interleaved
 text+image prefix, and `qwenImage21ResetCache` re-extracts it.
 
-## C API (`qwenimage21_capi.dll`)
+## C API (`qwenimage21_capi`)
 
 Four steps, because the C surface wraps the components individually and the
 caller owns the seam between them:
