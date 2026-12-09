@@ -10,8 +10,8 @@ Gaussian splats as a library. Part of the
 [bro ecosystem](https://github.com/wlejon/bro/blob/main/docs/ecosystem.md).
 
 Inside [bro](https://github.com/wlejon/bro), it backs `bro.diffusion`
-(including terrain) and `bro.triposplat`. Built on `brotensor`, `bromath`,
-`brolm`, `broimage`, and `brovisionml`.
+(including terrain), `bro.triposplat`, and `bro.motion`. Built on `brotensor`,
+`bromath`, `brolm`, `broimage`, and `brovisionml`.
 
 Every model is ported weight-for-weight from Hugging Face `diffusers` and
 validated component-by-component. Runtime dispatch selects CPU (FP32) or GPU
@@ -28,7 +28,7 @@ validated component-by-component. Runtime dispatch selects CPU (FP32) or GPU
 | **Krea 2 (Raw / Turbo)** | text → image | CLI + library | Qwen3-VL + single-stream DiT, live-rescale LoRA, optional INT8 |
 | **Qwen-Image 2.1** | text / ref → image | CLI + library | Qwen3-VL-8B + block-causal DiT, 16x RGBA VAE, INT8 default on GPU |
 | **TripoSplat** | image → 3D splats | library (`triposplat/`) + JS API | Flux.2 VAE + flow DiT + `OctreeGaussianDecoder` (up to 262k splats) |
-| **ARDY** | text → motion | CLI (`ardy-*`) + library (`ardy/`) | Unitree G1 autoregressive motion via FSQ + LLM2Vec (414-dim) |
+| **ARDY** | text → motion | CLI (`ardy-*`) + library (`ardy/`) + JS API (`bro.motion`) | Unitree G1 autoregressive motion via FSQ + LLM2Vec (414-dim) |
 | **terrain-diffusion** | seed → terrain | CLI (`terrain-*`) + library (`terrain/`) + JS API | Infinite tile-cached EDM2 elevation + climate (`WorldPipeline`) |
 
 See [docs/models.md](docs/models.md) for full architecture notes, download
@@ -80,7 +80,7 @@ Key CMake options (full table and workspace layout in
 | `BRODIFFUSION_ENABLE_API` | `ON` | Build `brodiffusion_api` (`bronze` JS bindings) |
 | `BRODIFFUSION_KREA2_CAPI` / `_QWENIMAGE21_CAPI` | `ON` standalone | Flat C API shared libraries for Krea 2 / Qwen-Image 2.1 |
 | `BRODIFFUSION_COVERAGE` | `OFF` | Instrument build for gcov / llvm-cov coverage (GCC/Clang) |
-| `BRODIFFUSION_INSTALL` | `OFF` | Generate `install` / `find_package` targets |
+| `BRODIFFUSION_INSTALL` | `OFF` | Install static lib + headers (opt-in; prefer `add_subdirectory`) |
 
 Tests needing downloaded weights or a GPU skip when absent. CI covers CPU
 builds on Linux (GCC, Clang), Windows (MSVC), and macOS (Apple Silicon).
@@ -95,7 +95,7 @@ builds on Linux (GCC, Clang), Windows (MSVC), and macOS (Apple Silicon).
   [diffusion-api.js](https://github.com/wlejon/bro/blob/main/docs/diffusion-api.js),
   [diffusion-control-api.js](https://github.com/wlejon/bro/blob/main/docs/diffusion-control-api.js),
   [triposplat-api.js](https://github.com/wlejon/bro/blob/main/docs/triposplat-api.js),
-  [terrain-api.js](https://github.com/wlejon/bro/blob/main/docs/terrain-api.js).
+  [motion-api.js](https://github.com/wlejon/bro/blob/main/docs/motion-api.js).
 
 ## License
 
