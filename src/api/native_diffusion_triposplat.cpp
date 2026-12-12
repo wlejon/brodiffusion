@@ -381,7 +381,7 @@ bool parseSplatsFromValue(Value val, brodiffusion::triposplat::GaussianSplats& o
            out.sh.size() >= n * static_cast<size_t>(out.shStride());
 }
 
-Value tripoGenerate(Value thisVal, std::span<const Value> args) {
+Value tripoGenerateImpl(Value thisVal, std::span<const Value> args, bool asTensor) {
     auto* w = unwrapTripoSplat(thisVal);
     if (!w || !w->flow || !w->decoder || !w->vae) {
         return ev::throwTypeError("triposplat: pipeline not loaded");
@@ -572,6 +572,15 @@ Value tripoGenerate(Value thisVal, std::span<const Value> args) {
             return b.build();
         }
 
+        if (asTensor) {
+            Value optsVal = args.size() > 1 ? args[1] : ev::undefined();
+            Value tensorRes = tripoDecodeLatentToTensor(
+                w, latent, numGaussians, static_cast<uint64_t>(static_cast<uint32_t>(seed)), optsVal);
+            prof.gpuStage("octree decode -> (N,16) tensor");
+            prof.total();
+            return tensorRes;
+        }
+
         brodiffusion::triposplat::GaussianSplats splats =
             w->decoder->decode(latent, numGaussians, static_cast<uint64_t>(static_cast<uint32_t>(seed)));
         prof.gpuStage("octree decode");
@@ -613,6 +622,14 @@ Value tripoGenerate(Value thisVal, std::span<const Value> args) {
     }
 }
 
+Value tripoGenerate(Value thisVal, std::span<const Value> args) {
+    return tripoGenerateImpl(thisVal, args, false);
+}
+
+Value tripoGenerateTensor(Value thisVal, std::span<const Value> args) {
+    return tripoGenerateImpl(thisVal, args, true);
+}
+
 Value tripoExportPLY(Value thisVal, std::span<const Value> args) {
     auto* w = unwrapTripoSplat(thisVal);
     if (!w) return ev::throwTypeError("TripoSplatPipeline.exportPLY: not a TripoSplatPipeline");
@@ -650,6 +667,7 @@ Value tripoCancel(Value thisVal, std::span<const Value>) {
 
 void decorateTripoSplatProto(ObjectBuilder& proto) {
     proto.def("generate", 2, tripoGenerate);
+    proto.def("generateTensor", 2, tripoGenerateTensor);
     proto.def("imageTo3D", 2, tripoGenerate);
     proto.def("exportPLY", 1, tripoExportPLY);
     proto.def("savePly", 1, tripoExportPLY);
@@ -850,6 +868,7 @@ Value makeTriposplatNamespace() {
         return ev::fromBool(true);
     });
 
+    tsp.def("cloudToTensor", 2, tripoCloudToTensor);
     tsp.set("TripoSplatPipeline", g_tripoSplatClass.constructor());
     return tsp.build();
 }

@@ -53,6 +53,14 @@ void shutdownDiffusionAsync();
 /// verbatim, which is what a standalone build wants.
 void setPathResolver(std::function<std::string(const std::string&)> resolver);
 
+/// Optional host allocator returning a JS `GpuTensor` value backed by a
+/// zero-copy shared GPU buffer (e.g. `bro.tensor.createSharedBuffer(rows, cols)`).
+/// Used by `TripoSplatPipeline.generateTensor` and `bro.triposplat.cloudToTensor`
+/// so canonical `(N, 16)` splat tensors bind zero-copy to `GaussianSplatNode`.
+using SharedTensorAllocatorFn =
+    std::function<bronze::Value(int rows, int cols, int dtypeCode, int deviceType, int deviceIndex)>;
+void setSharedTensorAllocator(SharedTensorAllocatorFn allocator);
+
 } // namespace brodiffusion::api
 
 using brodiffusion::api::installDiffusion;

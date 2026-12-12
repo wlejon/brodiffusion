@@ -190,4 +190,13 @@ bool readImageInput(Value val, std::vector<uint8_t>& rgba, int& w, int& h, std::
 bool saveSplatPLY(const brodiffusion::triposplat::GaussianSplats& splats, const std::string& path);
 bool saveSplatBinary(const brodiffusion::triposplat::GaussianSplats& splats, const std::string& path);
 
+// Shared (N, 16) GPU splat tensor bindings (native_diffusion_triposplat_tensor.cpp).
+Value allocateSharedSplatTensor(int rows, int cols, brotensor::Device dev, brotensor::Tensor*& outTensor);
+Value tripoCloudToTensor(Value thisVal, std::span<const Value> args);
+Value tripoDecodeLatentToTensor(TripoSplatWrapper* w,
+                                const brotensor::Tensor& latent,
+                                int numGaussians,
+                                uint64_t seed,
+                                Value optsVal);
+
 } // namespace brodiffusion::api

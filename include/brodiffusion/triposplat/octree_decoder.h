@@ -120,6 +120,16 @@ public:
         const std::vector<float>& points_host, int n_points,
         const brotensor::Tensor& feats);
 
+    // GPU-resident equivalent of `build_gaussians`: activates `feats` (M, 480)
+    // directly into canonical (M * num_gaussians, 16) FP32 rows on `feats.device`
+    // (`[center.xyz, opacity, scale.xyz, 0, quat.xyzw, color.rgb, 0]`) with zero
+    // host download of `feats`. When `scene_space` is true, applies the cyclic
+    // Z-up/+X -> Y-up/+Z scene rotation and evaluates linear RGB `max(0, C0*dc+0.5)`.
+    void pack_gaussians_tensor(const std::vector<float>& points_host, int n_points,
+                               const brotensor::Tensor& feats,
+                               brotensor::Tensor& out_splats_n16,
+                               bool scene_space = true) const;
+
     // ── full pipeline ────────────────────────────────────────────────────────
 
     // latent -> Gaussian cloud. `latent` is the flow DiT's clean latent
@@ -128,6 +138,15 @@ public:
     // least one decoder token). `seed` drives the stochastic resampler.
     GaussianSplats decode(const brotensor::Tensor& latent,
                           int num_gaussians, std::uint64_t seed);
+
+    // latent -> GPU-resident canonical (N, 16) FP32 Gaussian splat tensor
+    // (`N = max(1, num_gaussians / num_gaussians_per_point) * num_gaussians_per_point`).
+    // If `out_splats_n16` is preallocated with matching (N, 16) FP32 shape (e.g.
+    // a zero-copy shared Vulkan/engine tensor), writes directly in-place.
+    void decode_tensor(const brotensor::Tensor& latent,
+                       int num_gaussians, std::uint64_t seed,
+                       brotensor::Tensor& out_splats_n16,
+                       bool scene_space = true);
 
     const OctreeDecoderConfig& config() const { return cfg_; }
 
@@ -194,6 +213,11 @@ private:
     void self_attention(const brotensor::Tensor& x, const SelfAttn& a,
                         brotensor::Tensor& out);
 
+    // Sample `num_points` jittered leaf points via autoregressive octree descent.
+    int sample_octree_points(const brotensor::Tensor& latent,
+                             int num_gaussians, std::uint64_t seed,
+                             std::vector<float>& out_points);
+
     OctreeDecoderConfig cfg_;
 
     // octree
@@ -206,9 +230,10 @@ private:
     Linear gs_in_proj_, gs_input_layer_, gs_out_proj_;
     std::vector<GsBlock> gs_blocks_;
 
-    // gs gaussian-assembly constants (host)
+    // gs gaussian-assembly constants (host + cached FP32 device copy)
     float base_offset_scale_ = 0.0f;
-    std::vector<float> perturb_;       // (num_gaussians, 3), atanh-transformed
+    std::vector<float> perturb_;             // (num_gaussians, 3), atanh-transformed
+    mutable brotensor::Tensor perturb_gpu_;  // (num_gaussians, 3) FP32 on compute device
 
     brotensor::Tensor ada_gamma_, ada_beta_;  // ones / zeros for affine-free LN
 

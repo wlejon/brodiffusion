@@ -125,7 +125,7 @@ int main() {
         return 1;
     }
 
-    // ── structural ─────────────────────────────────────────────────────────
+    // ── structural + pack_gaussians_tensor GPU/CPU parity ──────────────────
     {
         tsp::OctreeGaussianDecoder d;
         CHECK(d.config().cond_channels == 16);
@@ -133,6 +133,66 @@ int main() {
         CHECK(d.config().num_heads * d.config().head_dim == d.config().model_channels);
         CHECK(d.config().gs_out_channels == d.config().num_gaussians * (3 + 3 + 3 + 4 + 1 + 1));
         CHECK(d.gaussians_per_point() == 32);
+
+        const int M = 4;
+        const int ng = d.config().num_gaussians;
+        const int OC = d.config().gs_out_channels;
+        std::vector<float> pts(static_cast<std::size_t>(M) * 3);
+        std::vector<float> feats_h(static_cast<std::size_t>(M) * OC);
+        for (int i = 0; i < M * 3; ++i) pts[static_cast<std::size_t>(i)] = 0.15f + 0.17f * static_cast<float>(i % 5);
+        for (int i = 0; i < M * OC; ++i) {
+            feats_h[static_cast<std::size_t>(i)] = std::sin(static_cast<float>(i) * 0.37f) * 1.4f;
+        }
+        bt::Tensor feats_dev = bt::Tensor::from_host_on(bt::default_device(), feats_h.data(), M, OC);
+        if (brodiffusion::compute_dtype() == bt::Dtype::FP16 && bt::default_device().is_gpu()) {
+            bt::Tensor f16;
+            bt::cast(feats_dev, f16, bt::Dtype::FP16);
+            feats_dev = std::move(f16);
+        }
+        bt::sync_all();
+
+        tsp::GaussianSplats ref = d.build_gaussians(pts, M, feats_dev);
+        bt::Tensor packed_t;
+        d.pack_gaussians_tensor(pts, M, feats_dev, packed_t, /*scene_space=*/true);
+        bt::sync_all();
+        CHECK(packed_t.rows == M * ng);
+        CHECK(packed_t.cols == 16);
+        CHECK(packed_t.dtype == bt::Dtype::FP32);
+        const std::vector<float> got = packed_t.to_host_vector();
+
+        constexpr float kShC0 = 0.28209479177387814f;
+        float max_err = 0.0f;
+        for (int o = 0; o < M * ng; ++o) {
+            const float* row = &got[static_cast<std::size_t>(o) * 16u];
+            const float px = ref.positions[static_cast<std::size_t>(o) * 3 + 0];
+            const float py = ref.positions[static_cast<std::size_t>(o) * 3 + 1];
+            const float pz = ref.positions[static_cast<std::size_t>(o) * 3 + 2];
+            const float qx = ref.rotations[static_cast<std::size_t>(o) * 4 + 0];
+            const float qy = ref.rotations[static_cast<std::size_t>(o) * 4 + 1];
+            const float qz = ref.rotations[static_cast<std::size_t>(o) * 4 + 2];
+            const float qw = ref.rotations[static_cast<std::size_t>(o) * 4 + 3];
+            const float exp_row[16] = {
+                py, pz, px, ref.opacities[static_cast<std::size_t>(o)],
+                ref.scales[static_cast<std::size_t>(o) * 3 + 0],
+                ref.scales[static_cast<std::size_t>(o) * 3 + 1],
+                ref.scales[static_cast<std::size_t>(o) * 3 + 2],
+                0.0f,
+                0.5f * (qx + qy - qz - qw),
+                0.5f * (qy + qz - qx - qw),
+                0.5f * (qz + qx - qy - qw),
+                0.5f * (qw + qx + qy + qz),
+                std::max(0.0f, kShC0 * ref.sh[static_cast<std::size_t>(o) * 3 + 0] + 0.5f),
+                std::max(0.0f, kShC0 * ref.sh[static_cast<std::size_t>(o) * 3 + 1] + 0.5f),
+                std::max(0.0f, kShC0 * ref.sh[static_cast<std::size_t>(o) * 3 + 2] + 0.5f),
+                0.0f,
+            };
+            for (int c = 0; c < 16; ++c) {
+                max_err = std::max(max_err, std::fabs(row[c] - exp_row[c]));
+            }
+        }
+        std::printf("  pack_gaussians_tensor parity: max_err=%.6g (device=%s)\n",
+                    max_err, packed_t.device.is_gpu() ? "GPU" : "CPU");
+        CHECK(max_err < 1e-3f);
     }
 
     // ── golden parity (gated) ──────────────────────────────────────────────

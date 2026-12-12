@@ -1,6 +1,7 @@
 #include "brodiffusion/triposplat/octree_decoder.h"
 
 #include "brodiffusion/detail/compute.h"
+#include "brodiffusion/detail/splat_pack.h"
 
 #include "brotensor/ops.h"
 #include "brotensor/runtime.h"
@@ -173,9 +174,13 @@ void OctreeGaussianDecoder::load_weights(const st::File& f) {
                                    gs_blocks_[i].norm2_b, p);
     }
 
-    // gaussian-assembly constants (host)
+    // gaussian-assembly constants (host + cached FP32 GPU copy)
     base_offset_scale_ = read_host_f32(need(f, "gs.base_offset_scale"))[0];
     perturb_ = read_host_f32(need(f, "gs.points_offset_perturbation"));  // (ng,3)
+    if (static_cast<int>(perturb_.size()) == cfg_.num_gaussians * 3) {
+        perturb_gpu_ = bt::Tensor::from_host_on(
+            gs_out_proj_.W.device, perturb_.data(), cfg_.num_gaussians, 3);
+    }
 
     // affine-free LayerNorm params (ones / zeros)
     std::vector<float> ones(D, 1.0f), zeros(D, 0.0f);
@@ -403,8 +408,9 @@ GaussianSplats OctreeGaussianDecoder::build_gaussians(
 
             // xyz offset: (raw + perturbation) -> tanh*0.5*perturbe_size * scale
             float off[3];
+            const bool have_pert = static_cast<int>(perturb_.size()) >= ng * 3;
             for (int a = 0; a < 3; ++a) {
-                float v = f[R_XYZ + g * 3 + a] + perturb_[g * 3 + a];
+                float v = f[R_XYZ + g * 3 + a] + (have_pert ? perturb_[g * 3 + a] : 0.0f);
                 v = std::tanh(v) * 0.5f * perturbe_size * offset_scale;
                 off[a] = v;
             }
@@ -449,6 +455,30 @@ GaussianSplats OctreeGaussianDecoder::build_gaussians(
     return cloud;
 }
 
+void OctreeGaussianDecoder::pack_gaussians_tensor(
+    const std::vector<float>& points, int n,
+    const bt::Tensor& feats, bt::Tensor& out_splats_n16,
+    bool scene_space) const {
+    if (n <= 0) return;
+    if (static_cast<int>(points.size()) < n * 3) {
+        fail("pack_gaussians_tensor: points buffer smaller than n * 3");
+    }
+    const bt::Device dev = (out_splats_n16.data != nullptr) ? out_splats_n16.device : feats.device;
+    bt::Tensor pts_dev = bt::Tensor::from_host_on(dev, points.data(), n, 3);
+    if (perturb_gpu_.data == nullptr || perturb_gpu_.device != dev ||
+        perturb_gpu_.rows != cfg_.num_gaussians || perturb_gpu_.cols != 3) {
+        std::vector<float> p = perturb_;
+        if (static_cast<int>(p.size()) != cfg_.num_gaussians * 3) {
+            p.assign(static_cast<std::size_t>(cfg_.num_gaussians) * 3u, 0.0f);
+        }
+        perturb_gpu_ = bt::Tensor::from_host_on(dev, p.data(), cfg_.num_gaussians, 3);
+    }
+    detail::pack_triposplat_gaussians(
+        pts_dev, n, feats, perturb_gpu_,
+        cfg_.num_gaussians, cfg_.gs_out_channels,
+        base_offset_scale_, scene_space, out_splats_n16);
+}
+
 // ─── octree sampler (systematic resampling) ───────────────────────────────────
 
 namespace {
@@ -491,9 +521,10 @@ void sample_probs_row(const float* logits8, std::int64_t count,
 
 }  // namespace
 
-GaussianSplats OctreeGaussianDecoder::decode(const bt::Tensor& latent,
-                                             int num_gaussians,
-                                             std::uint64_t seed) {
+int OctreeGaussianDecoder::sample_octree_points(const bt::Tensor& latent,
+                                                int num_gaussians,
+                                                std::uint64_t seed,
+                                                std::vector<float>& points) {
     if (!loaded_) fail("decode: weights not loaded");
     const int ng = cfg_.num_gaussians;
     const int num_points = std::max(1, num_gaussians / ng);
@@ -544,7 +575,7 @@ GaussianSplats OctreeGaussianDecoder::decode(const bt::Tensor& latent,
 
     // expand surviving voxels into num_points jittered points.
     const int res = 1 << cfg_.max_level;
-    std::vector<float> points;
+    points.clear();
     points.reserve(static_cast<std::size_t>(num_points) * 3);
     std::uniform_real_distribution<float> uni(0.0f, 1.0f);
     for (std::size_t v = 0; v < coords.size(); ++v) {
@@ -555,12 +586,30 @@ GaussianSplats OctreeGaussianDecoder::decode(const bt::Tensor& latent,
             }
         }
     }
-    const int m = static_cast<int>(points.size() / 3);
+    return static_cast<int>(points.size() / 3);
+}
 
+GaussianSplats OctreeGaussianDecoder::decode(const bt::Tensor& latent,
+                                             int num_gaussians,
+                                             std::uint64_t seed) {
+    std::vector<float> points;
+    const int m = sample_octree_points(latent, num_gaussians, seed, points);
     bt::Tensor feats;
     gs_features(points, m, latent, feats);
     bt::sync_all();
     return build_gaussians(points, m, feats);
+}
+
+void OctreeGaussianDecoder::decode_tensor(const bt::Tensor& latent,
+                                          int num_gaussians,
+                                          std::uint64_t seed,
+                                          bt::Tensor& out_splats_n16,
+                                          bool scene_space) {
+    std::vector<float> points;
+    const int m = sample_octree_points(latent, num_gaussians, seed, points);
+    bt::Tensor feats;
+    gs_features(points, m, latent, feats);
+    pack_gaussians_tensor(points, m, feats, out_splats_n16, scene_space);
 }
 
 }  // namespace brodiffusion::triposplat

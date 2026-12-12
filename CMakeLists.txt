@@ -167,6 +167,7 @@ target_sources(brodiffusion PRIVATE
     src/triposplat/flow_rope_mir.cpp
     src/triposplat/flow_sobol_pe.cpp
     src/triposplat/octree_decoder.cpp
+    src/triposplat/splat_pack_mir.cpp
     src/triposplat/sampler.cpp
 )
 
