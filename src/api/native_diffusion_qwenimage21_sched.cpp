@@ -92,7 +92,9 @@ Value scheduleImpl(Value thisVal, std::span<const Value> args, bool replace,
     int lo = 0, hi = -1;
     readWindow(args, 2, lo, hi);
 
-    try {
+    {
+        std::string _err;
+        try {
         if (!args.empty() && ev::isString(args[0])) {
             const std::string name = ev::toUtf8(args[0]);
             const int slot =
@@ -123,8 +125,10 @@ Value scheduleImpl(Value thisVal, std::span<const Value> args, bool replace,
                                                                  alpha, lo, hi);
         return ev::fromDouble(static_cast<double>(slot));
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.") + who + " failed: " +
-                              e.what());
+            _err = std::string("Pipeline.") + who + " failed: " +
+                              e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -148,13 +152,17 @@ Value qi21AddControlSchedule(Value thisVal, std::span<const Value> args) {
 Value qi21ClearControlSchedules(Value thisVal, std::span<const Value>) {
     auto* w = qi21Pipeline(thisVal);
     if (!w) return notQi21("qwenImage21ClearControlSchedules");
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->qi21_clear_control_schedules();
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(
+            _err = 
             std::string("Pipeline.qwenImage21ClearControlSchedules failed: ") +
-            e.what());
+            e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -182,13 +190,17 @@ Value qi21ApplyControlStep(Value thisVal, std::span<const Value> args) {
     if (args.size() >= 2 && ev::isNumber(args[1])) {
         step = i32At(args, 1);
     }
-    try {
+    {
+        std::string _err;
+        try {
         return ev::fromBool(
             w->pipeline->qi21_apply_control_step(st->state, step));
     } catch (const std::exception& e) {
-        return ev::throwError(
+            _err = 
             std::string("Pipeline.qwenImage21ApplyControlStep failed: ") +
-            e.what());
+            e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 

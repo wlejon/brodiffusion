@@ -72,39 +72,51 @@ Value qi21AddModDelta(Value thisVal, std::span<const Value> args) {
             "Pipeline.qwenImage21AddModDelta: target must be "
             "'target' | 'prefix' | 'both'");
     }
-    try {
+    {
+        std::string _err;
+        try {
         return ev::fromDouble(static_cast<double>(
             w->pipeline->qi21_add_mod_delta(delta, i32At(args, 1),
                                             i32At(args, 2), target)));
     } catch (const std::exception& e) {
-        return ev::throwError(
-            std::string("Pipeline.qwenImage21AddModDelta failed: ") + e.what());
+            _err = 
+            std::string("Pipeline.qwenImage21AddModDelta failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
 Value qi21ClearModDeltas(Value thisVal, std::span<const Value>) {
     auto* w = qi21Pipeline(thisVal);
     if (!w) return notQi21("qwenImage21ClearModDeltas");
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->qi21_clear_mod_deltas();
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(
+            _err = 
             std::string("Pipeline.qwenImage21ClearModDeltas failed: ") +
-            e.what());
+            e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
 Value qi21ModDeltaCount(Value thisVal, std::span<const Value>) {
     auto* w = qi21Pipeline(thisVal);
     if (!w) return notQi21("qwenImage21ModDeltaCount");
-    try {
+    {
+        std::string _err;
+        try {
         return ev::fromDouble(
             static_cast<double>(w->pipeline->qi21_mod_delta_count()));
     } catch (const std::exception& e) {
-        return ev::throwError(
+            _err = 
             std::string("Pipeline.qwenImage21ModDeltaCount failed: ") +
-            e.what());
+            e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -121,7 +133,9 @@ Value qi21AddGateScale(Value thisVal, std::span<const Value> args) {
             "Pipeline.qwenImage21AddGateScale(attnScale, mlpScale, txtScale, "
             "imgScale, blockLo, blockHi): six arguments required");
     }
-    try {
+    {
+        std::string _err;
+        try {
         return ev::fromDouble(static_cast<double>(
             w->pipeline->qi21_add_gate_scale(
                 static_cast<float>(numAt(args, 0)),
@@ -130,8 +144,10 @@ Value qi21AddGateScale(Value thisVal, std::span<const Value> args) {
                 static_cast<float>(numAt(args, 3)), i32At(args, 4),
                 i32At(args, 5))));
     } catch (const std::exception& e) {
-        return ev::throwError(
-            std::string("Pipeline.qwenImage21AddGateScale failed: ") + e.what());
+            _err = 
+            std::string("Pipeline.qwenImage21AddGateScale failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -160,7 +176,10 @@ Value qi21GateScaleRows(Value thisVal, std::span<const Value> args,
     const float mt = static_cast<float>(numAt(args, 2));
     const float mi = static_cast<float>(numAt(args, 3));
     const int lo = i32At(args, 4), hi = i32At(args, 5);
-    try {
+    {
+        bool _caught = false;
+        std::string _err;
+        try {
         if (!add) {
             w->pipeline->qi21_set_gate_scale_rows(at, ai, mt, mi, lo, hi);
             return ev::undefined();
@@ -168,8 +187,11 @@ Value qi21GateScaleRows(Value thisVal, std::span<const Value> args,
         return ev::fromDouble(static_cast<double>(
             w->pipeline->qi21_add_gate_scale_rows(at, ai, mt, mi, lo, hi)));
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.") + who + " failed: " +
-                              e.what());
+            _caught = true;
+            _err = std::string("Pipeline.") + who + " failed: " +
+                              e.what();
+        }
+        return _caught ? ev::throwError(_err) : ev::undefined();
     }
 }
 
@@ -186,26 +208,34 @@ Value qi21AddGateScaleRows(Value thisVal, std::span<const Value> args) {
 Value qi21ClearGateScales(Value thisVal, std::span<const Value>) {
     auto* w = qi21Pipeline(thisVal);
     if (!w) return notQi21("qwenImage21ClearGateScales");
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->qi21_clear_gate_scales();
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(
+            _err = 
             std::string("Pipeline.qwenImage21ClearGateScales failed: ") +
-            e.what());
+            e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
 Value qi21GateScaleCount(Value thisVal, std::span<const Value>) {
     auto* w = qi21Pipeline(thisVal);
     if (!w) return notQi21("qwenImage21GateScaleCount");
-    try {
+    {
+        std::string _err;
+        try {
         return ev::fromDouble(
             static_cast<double>(w->pipeline->qi21_gate_scale_count()));
     } catch (const std::exception& e) {
-        return ev::throwError(
+            _err = 
             std::string("Pipeline.qwenImage21GateScaleCount failed: ") +
-            e.what());
+            e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -236,39 +266,51 @@ Value qi21AddGateDelta(Value thisVal, std::span<const Value> args) {
             "Pipeline.qwenImage21AddGateDelta: target must be "
             "'target' | 'prefix' | 'both'");
     }
-    try {
+    {
+        std::string _err;
+        try {
         return ev::fromDouble(static_cast<double>(
             w->pipeline->qi21_add_gate_delta(delta, i32At(args, 1),
                                              i32At(args, 2), target)));
     } catch (const std::exception& e) {
-        return ev::throwError(
-            std::string("Pipeline.qwenImage21AddGateDelta failed: ") + e.what());
+            _err = 
+            std::string("Pipeline.qwenImage21AddGateDelta failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
 Value qi21ClearGateDeltas(Value thisVal, std::span<const Value>) {
     auto* w = qi21Pipeline(thisVal);
     if (!w) return notQi21("qwenImage21ClearGateDeltas");
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->qi21_clear_gate_deltas();
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(
+            _err = 
             std::string("Pipeline.qwenImage21ClearGateDeltas failed: ") +
-            e.what());
+            e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
 Value qi21GateDeltaCount(Value thisVal, std::span<const Value>) {
     auto* w = qi21Pipeline(thisVal);
     if (!w) return notQi21("qwenImage21GateDeltaCount");
-    try {
+    {
+        std::string _err;
+        try {
         return ev::fromDouble(
             static_cast<double>(w->pipeline->qi21_gate_delta_count()));
     } catch (const std::exception& e) {
-        return ev::throwError(
+            _err = 
             std::string("Pipeline.qwenImage21GateDeltaCount failed: ") +
-            e.what());
+            e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -301,39 +343,51 @@ Value qi21AddGateMask(Value thisVal, std::span<const Value> args) {
             "Pipeline.qwenImage21AddGateMask: which must be 'both', 'attn' "
             "or 'mlp'");
     }
-    try {
+    {
+        std::string _err;
+        try {
         return ev::fromDouble(static_cast<double>(
             w->pipeline->qi21_add_gate_mask(mask, i32At(args, 1),
                                             i32At(args, 2), which)));
     } catch (const std::exception& e) {
-        return ev::throwError(
-            std::string("Pipeline.qwenImage21AddGateMask failed: ") + e.what());
+            _err = 
+            std::string("Pipeline.qwenImage21AddGateMask failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
 Value qi21ClearGateMasks(Value thisVal, std::span<const Value>) {
     auto* w = qi21Pipeline(thisVal);
     if (!w) return notQi21("qwenImage21ClearGateMasks");
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->qi21_clear_gate_masks();
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(
+            _err = 
             std::string("Pipeline.qwenImage21ClearGateMasks failed: ") +
-            e.what());
+            e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
 Value qi21GateMaskCount(Value thisVal, std::span<const Value>) {
     auto* w = qi21Pipeline(thisVal);
     if (!w) return notQi21("qwenImage21GateMaskCount");
-    try {
+    {
+        std::string _err;
+        try {
         return ev::fromDouble(
             static_cast<double>(w->pipeline->qi21_gate_mask_count()));
     } catch (const std::exception& e) {
-        return ev::throwError(
+            _err = 
             std::string("Pipeline.qwenImage21GateMaskCount failed: ") +
-            e.what());
+            e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -375,7 +429,10 @@ Value qi21PrefixKvScale(Value thisVal, std::span<const Value> args, bool add,
     const int lo = i32At(args, 0), hi = i32At(args, 1);
     const float ks = static_cast<float>(numAt(args, 2));
     const float vs = static_cast<float>(numAt(args, 3));
-    try {
+    {
+        bool _caught = false;
+        std::string _err;
+        try {
         if (!add) {
             w->pipeline->qi21_scale_prefix_kv(lo, hi, ks, vs, rows);
             return ev::undefined();
@@ -383,8 +440,11 @@ Value qi21PrefixKvScale(Value thisVal, std::span<const Value> args, bool add,
         return ev::fromDouble(static_cast<double>(
             w->pipeline->qi21_add_prefix_kv_scale(lo, hi, ks, vs, rows)));
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.") + who + " failed: " +
-                              e.what());
+            _caught = true;
+            _err = std::string("Pipeline.") + who + " failed: " +
+                              e.what();
+        }
+        return _caught ? ev::throwError(_err) : ev::undefined();
     }
 }
 
@@ -403,26 +463,34 @@ Value qi21AddPrefixKvScale(Value thisVal, std::span<const Value> args) {
 Value qi21ClearPrefixKvScales(Value thisVal, std::span<const Value>) {
     auto* w = qi21Pipeline(thisVal);
     if (!w) return notQi21("qwenImage21ClearPrefixKvScales");
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->qi21_clear_prefix_kv_scales();
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(
+            _err = 
             std::string("Pipeline.qwenImage21ClearPrefixKvScales failed: ") +
-            e.what());
+            e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
 Value qi21PrefixKvScaleCount(Value thisVal, std::span<const Value>) {
     auto* w = qi21Pipeline(thisVal);
     if (!w) return notQi21("qwenImage21PrefixKvScaleCount");
-    try {
+    {
+        std::string _err;
+        try {
         return ev::fromDouble(
             static_cast<double>(w->pipeline->qi21_prefix_kv_scale_count()));
     } catch (const std::exception& e) {
-        return ev::throwError(
+            _err = 
             std::string("Pipeline.qwenImage21PrefixKvScaleCount failed: ") +
-            e.what());
+            e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -437,13 +505,17 @@ Value qi21SavePrefixCache(Value thisVal, std::span<const Value> args) {
         return ev::throwTypeError(
             "Pipeline.qwenImage21SavePrefixCache(slot): slot index required");
     }
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->qi21_save_prefix_cache(i32At(args, 0));
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(
+            _err = 
             std::string("Pipeline.qwenImage21SavePrefixCache failed: ") +
-            e.what());
+            e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -459,27 +531,35 @@ Value qi21BlendPrefixCache(Value thisVal, std::span<const Value> args) {
             "Pipeline.qwenImage21BlendPrefixCache(slot, alpha): numeric args "
             "required");
     }
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->qi21_blend_prefix_cache(
             i32At(args, 0), static_cast<float>(numAt(args, 1)));
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(
+            _err = 
             std::string("Pipeline.qwenImage21BlendPrefixCache failed: ") +
-            e.what());
+            e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
 Value qi21ClearPrefixSlots(Value thisVal, std::span<const Value>) {
     auto* w = qi21Pipeline(thisVal);
     if (!w) return notQi21("qwenImage21ClearPrefixSlots");
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->qi21_clear_prefix_slots();
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(
+            _err = 
             std::string("Pipeline.qwenImage21ClearPrefixSlots failed: ") +
-            e.what());
+            e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -511,11 +591,15 @@ Value qi21TextRows(Value thisVal, std::span<const Value> args) {
     auto* w = qi21Pipeline(thisVal);
     if (!w) return notQi21("qwenImage21TextRows");
     const bool uncond = !args.empty() && ev::toBool(args[0]);
-    try {
+    {
+        std::string _err;
+        try {
         return tensorToJs(w->pipeline->qi21_text_rows(uncond));
     } catch (const std::exception& e) {
-        return ev::throwError(
-            std::string("Pipeline.qwenImage21TextRows failed: ") + e.what());
+            _err = 
+            std::string("Pipeline.qwenImage21TextRows failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -531,12 +615,16 @@ Value qi21SetTextRows(Value thisVal, std::span<const Value> args) {
             "{rows,cols,data}");
     }
     const bool uncond = args.size() >= 2 && ev::toBool(args[1]);
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->qi21_set_text_rows(rows, uncond);
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(
-            std::string("Pipeline.qwenImage21SetTextRows failed: ") + e.what());
+            _err = 
+            std::string("Pipeline.qwenImage21SetTextRows failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -546,12 +634,16 @@ Value qi21SetTextRows(Value thisVal, std::span<const Value> args) {
 Value qi21ResetCache(Value thisVal, std::span<const Value>) {
     auto* w = qi21Pipeline(thisVal);
     if (!w) return notQi21("qwenImage21ResetCache");
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->qi21_reset_cache();
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(
-            std::string("Pipeline.qwenImage21ResetCache failed: ") + e.what());
+            _err = 
+            std::string("Pipeline.qwenImage21ResetCache failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -563,16 +655,20 @@ Value qi21ResetCache(Value thisVal, std::span<const Value>) {
 Value qi21MemoizedPrompts(Value thisVal, std::span<const Value>) {
     auto* w = qi21Pipeline(thisVal);
     if (!w) return notQi21("qwenImage21MemoizedPrompts");
-    try {
+    {
+        std::string _err;
+        try {
         const std::vector<std::string> prompts =
             w->pipeline->qi21_memoized_prompts();
         return hostArrayOf(prompts.size(), [&prompts](std::size_t i) {
             return ev::fromUtf8(prompts[i]);
         });
     } catch (const std::exception& e) {
-        return ev::throwError(
+            _err = 
             std::string("Pipeline.qwenImage21MemoizedPrompts failed: ") +
-            e.what());
+            e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 

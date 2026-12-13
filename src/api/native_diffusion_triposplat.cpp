@@ -431,7 +431,10 @@ Value tripoGenerateImpl(Value thisVal, std::span<const Value> args, bool asTenso
     // Replace the image alpha with the predicted matte so the composite over
     // black isolates the subject.
     if (w->rmbg && removeBackground) {
-        try {
+        {
+            bool _caught = false;
+            std::string _err;
+            try {
             const size_t n = static_cast<size_t>(iw) * static_cast<size_t>(ih);
             std::vector<float> rgb(n * 3);
             for (size_t i = 0; i < n; ++i) {
@@ -444,7 +447,10 @@ Value tripoGenerateImpl(Value thisVal, std::span<const Value> args, bool asTenso
                 rgba[i * 4 + 3] = static_cast<uint8_t>(std::clamp(m.alpha[i], 0.0f, 1.0f) * 255.0f + 0.5f);
             }
         } catch (const std::exception& e) {
-            return ev::throwTypeError(std::string("triposplat: birefnet: ") + e.what());
+                _caught = true;
+                _err = std::string("triposplat: birefnet: ") + e.what();
+            }
+            if (_caught) return ev::throwTypeError(_err);
         }
         prof.gpuStage("birefnet matte");
     }
@@ -453,6 +459,7 @@ Value tripoGenerateImpl(Value thisVal, std::span<const Value> args, bool asTenso
     preprocessImage(rgba, iw, ih, rgb01);
     prof.stage("preprocess 1024^2 (host)");
 
+    std::string _err;
     try {
         const int HW = kCanvas * kCanvas;
         std::vector<float> vae_in(static_cast<size_t>(3) * HW);
@@ -618,8 +625,9 @@ Value tripoGenerateImpl(Value thisVal, std::span<const Value> args, bool asTenso
         b.set("cancelled", true);
         return b.build();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("triposplat.generate failed: ") + e.what());
+        _err = std::string("triposplat.generate failed: ") + e.what();
     }
+    return ev::throwError(_err);
 }
 
 Value tripoGenerate(Value thisVal, std::span<const Value> args) {
@@ -703,10 +711,16 @@ Value makeTriposplatNamespace() {
     ObjectBuilder tsp;
 
     tsp.def("init", 0, [](Value, std::span<const Value>) -> Value {
-        try {
+        {
+            bool _caught = false;
+            std::string _err;
+            try {
             brotensor::init();
         } catch (const std::exception& e) {
-            return ev::throwError(std::string("triposplat.init failed: ") + e.what());
+                _caught = true;
+                _err = std::string("triposplat.init failed: ") + e.what();
+            }
+            if (_caught) return ev::throwError(_err);
         }
         return ev::undefined();
     });
@@ -756,7 +770,10 @@ Value makeTriposplatNamespace() {
             return ev::throwError("triposplat.load failed: cannot open decoder file " + p_dec);
         }
 
-        try {
+        {
+            bool _caught = false;
+            std::string _err;
+            try {
             brotensor::init();
             // brotensor's default device: the registered GPU, else the CPU.
             brotensor::Device device = brotensor::default_device();
@@ -818,7 +835,10 @@ Value makeTriposplatNamespace() {
 
             return g_tripoSplatClass.createInstance(std::move(w));
         } catch (const std::exception& e) {
-            return ev::throwError(std::string("triposplat.load failed: ") + e.what());
+                _caught = true;
+                _err = std::string("triposplat.load failed: ") + e.what();
+            }
+            return _caught ? ev::throwError(_err) : ev::undefined();
         }
     });
 

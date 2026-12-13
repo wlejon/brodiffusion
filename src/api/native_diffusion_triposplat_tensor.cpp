@@ -198,7 +198,9 @@ Value tripoCloudToTensor(Value, std::span<const Value> args) {
         row[15] = 0.0f;
     }
 
-    try {
+    {
+        std::string _err;
+        try {
         brotensor::init();
         Value outJsVal = ev::undefined();
         brotensor::Tensor* outTensor = extractOutSplatTensor(optsRoot.get(), outJsVal);
@@ -228,7 +230,9 @@ Value tripoCloudToTensor(Value, std::span<const Value> args) {
         outTensor->copy_from_host_raw(packed.data(), packed.size() * sizeof(float));
         return outRoot.get();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("triposplat.cloudToTensor failed: ") + e.what());
+            _err = std::string("triposplat.cloudToTensor failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 

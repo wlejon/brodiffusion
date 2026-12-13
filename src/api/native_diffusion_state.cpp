@@ -98,10 +98,16 @@ Value stateStepOnce(Value thisVal, std::span<const Value> args) {
     brodiffusion::AttentionTrace* tracePtr = wantTrace ? &trace : nullptr;
     const std::vector<const brotensor::Tensor*>* biasPtr = haveBias ? &ptrs : nullptr;
 
-    try {
+    {
+        bool _caught = false;
+        std::string _err;
+        try {
         pipe->step_once(sw->state, sw->opts, tracePtr, biasPtr);
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("PipelineState.stepOnce failed: ") + e.what());
+            _caught = true;
+            _err = std::string("PipelineState.stepOnce failed: ") + e.what();
+        }
+        if (_caught) return ev::throwError(_err);
     }
 
     ObjectBuilder res;
@@ -132,13 +138,17 @@ Value stateDecode(Value thisVal, std::span<const Value> args) {
     if (pw->busy.load(std::memory_order_acquire)) return ev::throwError(kPipelineBusy);
 
     const bool includeFp32 = !args.empty() && propBool(args[0], "includeFp32");
-    try {
+    {
+        std::string _err;
+        try {
         std::vector<float> img = pipe->decode(sw->state);
         // KL-VAE upsamples 8x (SD / Flux); Sana's DC-AE upsamples 32x.
         const int scale = pipe->vae_scale_factor();
         return makeImageResult(img, sw->state.H_lat * scale, sw->state.W_lat * scale, includeFp32);
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("PipelineState.decode failed: ") + e.what());
+            _err = std::string("PipelineState.decode failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -146,11 +156,15 @@ Value stateDecode(Value thisVal, std::span<const Value> args) {
 Value stateLatent(Value thisVal, std::span<const Value>) {
     auto* sw = unwrapPipelineState(thisVal);
     if (!sw) return ev::throwTypeError("PipelineState.latent: not a PipelineState");
-    try {
+    {
+        std::string _err;
+        try {
         std::vector<float> host = downloadTensorFloats(sw->state.latent);
         return makeFloat32Array(host.data(), host.size());
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("PipelineState.latent failed: ") + e.what());
+            _err = std::string("PipelineState.latent failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -170,7 +184,10 @@ Value stateSetLatent(Value thisVal, std::span<const Value> args) {
             "PipelineState.setLatent(data): Float32Array length must equal the current latent's "
             "element count (" + std::to_string(expect) + ")");
     }
-    try {
+    {
+        bool _caught = false;
+        std::string _err;
+        try {
         const brotensor::Dtype dt = sw->state.latent.dtype;
         brotensor::Tensor host = brotensor::Tensor::from_host(
             fp, sw->state.latent.rows, sw->state.latent.cols);
@@ -183,7 +200,10 @@ Value stateSetLatent(Value thisVal, std::span<const Value> args) {
         }
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("PipelineState.setLatent failed: ") + e.what());
+            _caught = true;
+            _err = std::string("PipelineState.setLatent failed: ") + e.what();
+        }
+        return _caught ? ev::throwError(_err) : ev::undefined();
     }
 }
 
@@ -198,10 +218,14 @@ Value stateKrea2StepTimestep(Value thisVal, std::span<const Value>) {
     if (!pipe) return ev::throwError("PipelineState.krea2StepTimestep: pipeline handle lost");
     // The schedule it reads is rewritten by a background generate's prime().
     if (pw->busy.load(std::memory_order_acquire)) return ev::throwError(kPipelineBusy);
-    try {
+    {
+        std::string _err;
+        try {
         return ev::fromDouble(static_cast<double>(pipe->krea_step_timestep(sw->state)));
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("PipelineState.krea2StepTimestep failed: ") + e.what());
+            _err = std::string("PipelineState.krea2StepTimestep failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -216,10 +240,14 @@ Value stateQwenImage21StepTimestep(Value thisVal, std::span<const Value>) {
     brodiffusion::pipeline::Pipeline* pipe = pw ? pw->pipeline.get() : nullptr;
     if (!pipe) return ev::throwError("PipelineState.qwenImage21StepTimestep: pipeline handle lost");
     if (pw->busy.load(std::memory_order_acquire)) return ev::throwError(kPipelineBusy);
-    try {
+    {
+        std::string _err;
+        try {
         return ev::fromDouble(static_cast<double>(pipe->qi21_step_timestep(sw->state)));
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("PipelineState.qwenImage21StepTimestep failed: ") + e.what());
+            _err = std::string("PipelineState.qwenImage21StepTimestep failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -229,7 +257,9 @@ Value stateClone(Value thisVal, std::span<const Value>) {
     auto* sw = unwrapPipelineState(thisVal);
     if (!sw) return ev::throwTypeError("PipelineState.clone: not a PipelineState");
     ev::Persistent self(thisVal);
-    try {
+    {
+        std::string _err;
+        try {
         auto nw = std::make_unique<PipelineStateWrapper>();
         nw->state = sw->state.clone();
         nw->opts = sw->opts;
@@ -239,7 +269,9 @@ Value stateClone(Value thisVal, std::span<const Value>) {
         ev::Persistent st(g_pipelineStateClass.createInstance(std::move(nw)));
         return attachPipelineToState(st.get(), pipe.get());
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("PipelineState.clone failed: ") + e.what());
+            _err = std::string("PipelineState.clone failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -259,24 +291,34 @@ Value pipelinePrime(Value thisVal, std::span<const Value> args) {
     std::string prompt = ev::toUtf8(args[0]);
     auto opts = parseGenerateOptions(args.size() > 1 ? args[1] : ev::undefined());
     if (PathRefusal r = checkImagesAccess(opts)) return throwRefusal(r);
-    try {
+    {
+        bool _caught = false;
+        std::string _err;
+        try {
         resolveDerivedSize(*w->pipeline, opts);
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.prime failed: ") + e.what());
+            _caught = true;
+            _err = std::string("Pipeline.prime failed: ") + e.what();
+        }
+        if (_caught) return ev::throwError(_err);
     }
     w->cancel_requested.store(false, std::memory_order_relaxed);
     opts.should_cancel = [w]() {
         return w->cancel_requested.load(std::memory_order_relaxed);
     };
 
-    try {
+    {
+        std::string _err;
+        try {
         auto stateWrapper = std::make_unique<PipelineStateWrapper>();
         stateWrapper->opts = opts;
         stateWrapper->state = w->pipeline->prime(prompt, opts);
         Value st = g_pipelineStateClass.createInstance(std::move(stateWrapper));
         return attachPipelineToState(st, self.get());
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.prime failed: ") + e.what());
+            _err = std::string("Pipeline.prime failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -350,7 +392,10 @@ Value pipelineStepOnce(Value thisVal, std::span<const Value> args) {
     brodiffusion::AttentionTrace* tracePtr = wantTrace ? &trace : nullptr;
     const std::vector<const brotensor::Tensor*>* biasPtr = haveBias ? &ptrs : nullptr;
 
-    try {
+    {
+        bool _caught = false;
+        std::string _err;
+        try {
         if (w->cancel_requested.load(std::memory_order_relaxed)) {
             ObjectBuilder b;
             b.set("cancelled", true);
@@ -381,7 +426,10 @@ Value pipelineStepOnce(Value thisVal, std::span<const Value> args) {
         }
         return ev::fromBool(hasMore);
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.stepOnce failed: ") + e.what());
+            _caught = true;
+            _err = std::string("Pipeline.stepOnce failed: ") + e.what();
+        }
+        return _caught ? ev::throwError(_err) : ev::undefined();
     }
 }
 
@@ -395,14 +443,18 @@ Value pipelineDecode(Value thisVal, std::span<const Value> args) {
     if (!sw) return ev::throwTypeError("Pipeline.decode: expected PipelineState argument");
 
     const bool includeFp32 = args.size() > 1 && propBool(args[1], "includeFp32");
-    try {
+    {
+        std::string _err;
+        try {
         std::vector<float> nchw = w->pipeline->decode(sw->state);
         int scale = w->pipeline->vae_scale_factor();
         int H = sw->state.H_lat * scale;
         int W = sw->state.W_lat * scale;
         return makeImageResult(nchw, H, W, includeFp32);
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.decode failed: ") + e.what());
+            _err = std::string("Pipeline.decode failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 

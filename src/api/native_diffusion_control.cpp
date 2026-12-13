@@ -28,11 +28,15 @@ Value pipelineLoadControlDictionary(Value thisVal, std::span<const Value> args) 
     bool merge = false;
     if (args.size() >= 2 && ev::isObject(args[1])) merge = propBool(args[1], "merge");
     if (PathRefusal r = checkReadAccess({path})) return throwRefusal(r);
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->cond_control().load(path, merge);
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.loadControlDictionary failed: ") + e.what());
+            _err = std::string("Pipeline.loadControlDictionary failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -54,10 +58,16 @@ Value pipelineSetControl(Value thisVal, std::span<const Value> args) {
             return ev::throwTypeError("Pipeline.setControl(name, alpha): numeric alpha required");
         }
         float alpha = static_cast<float>(numAt(args, 1));
-        try {
+        {
+            bool _caught = false;
+            std::string _err;
+            try {
             w->pipeline->cond_control().set(name, alpha);
         } catch (const std::exception& e) {
-            return ev::throwTypeError(std::string("Pipeline.setControl: ") + e.what());
+                _caught = true;
+                _err = std::string("Pipeline.setControl: ") + e.what();
+            }
+            if (_caught) return ev::throwTypeError(_err);
         }
         return ev::undefined();
     }
@@ -151,7 +161,9 @@ Value pipelineControlVector(Value thisVal, std::span<const Value> args) {
         return ev::throwTypeError("Pipeline.controlVector(name): name string required");
     }
     std::string name = ev::toUtf8(args[0]);
-    try {
+    {
+        std::string _err;
+        try {
         std::vector<float> dir = w->pipeline->cond_control().direction(name);
         float scale = w->pipeline->cond_control().axis_scale(name);
         ObjectBuilder o;
@@ -162,7 +174,9 @@ Value pipelineControlVector(Value thisVal, std::span<const Value> args) {
         o.set("scale", static_cast<double>(scale));
         return o.build();
     } catch (const std::exception& e) {
-        return ev::throwTypeError(std::string("Pipeline.controlVector: ") + e.what());
+            _err = std::string("Pipeline.controlVector: ") + e.what();
+        }
+        return ev::throwTypeError(_err);
     }
 }
 
@@ -181,11 +195,15 @@ Value pipelineEncodeConditioning(Value thisVal, std::span<const Value> args) {
         return ev::throwTypeError("Pipeline.encodeConditioning(prompt): prompt string required");
     }
     std::string prompt = ev::toUtf8(args[0]);
-    try {
+    {
+        std::string _err;
+        try {
         brotensor::Tensor emb = w->pipeline->encode_conditioning(prompt);
         return tensorToJs(emb);
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.encodeConditioning failed: ") + e.what());
+            _err = std::string("Pipeline.encodeConditioning failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -213,11 +231,15 @@ Value pipelineSetControlVector(Value thisVal, std::span<const Value> args) {
         return ev::throwTypeError("Pipeline.setControlVector: dir must be a non-empty Float32Array");
     }
     std::vector<float> v(dir, dir + count);
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->cond_control().set_vector(name, alpha, v, scale);
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwTypeError(std::string("Pipeline.setControlVector: ") + e.what());
+            _err = std::string("Pipeline.setControlVector: ") + e.what();
+        }
+        return ev::throwTypeError(_err);
     }
 }
 
@@ -255,6 +277,7 @@ Value pipelineSetIdentityAnchor(Value thisVal, std::span<const Value> args) {
     auto opts = parseGenerateOptions(opt.get());
     if (PathRefusal r = checkImagesAccess(opts)) return throwRefusal(r);
 
+    std::string _err;
     try {
         w->cancel_requested.store(false, std::memory_order_relaxed);
         opts.should_cancel = [w]() {
@@ -267,8 +290,9 @@ Value pipelineSetIdentityAnchor(Value thisVal, std::span<const Value> args) {
         b.set("cancelled", true);
         return b.build();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.setIdentityAnchor failed: ") + e.what());
+        _err = std::string("Pipeline.setIdentityAnchor failed: ") + e.what();
     }
+    return ev::throwError(_err);
 }
 
 // setIdentityWeight(weight) — injection strength for the armed anchor. 0

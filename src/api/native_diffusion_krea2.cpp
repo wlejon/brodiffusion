@@ -27,11 +27,15 @@ Value krea2SetModDelta(Value thisVal, std::span<const Value> args) {
     if (args.size() < 3 || !ev::isNumber(args[1]) || !ev::isNumber(args[2])) {
         return ev::throwTypeError("Pipeline.krea2SetModDelta(delta, blockLo, blockHi): integer range required");
     }
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->krea_set_mod_delta(delta, i32At(args, 1), i32At(args, 2));
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.krea2SetModDelta failed: ") + e.what());
+            _err = std::string("Pipeline.krea2SetModDelta failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -43,7 +47,10 @@ Value krea2TimeMod(Value thisVal, std::span<const Value> args) {
     if (args.empty() || !ev::isNumber(args[0])) {
         return ev::throwTypeError("Pipeline.krea2TimeMod(timestep): numeric timestep required");
     }
-    try {
+    {
+        bool _caught = false;
+        std::string _err;
+        try {
         brotensor::Tensor temb, mod;
         w->pipeline->krea_time_mod(static_cast<float>(numAt(args, 0)), temb, mod);
         ObjectBuilder o;
@@ -57,7 +64,10 @@ Value krea2TimeMod(Value thisVal, std::span<const Value> args) {
         }
         return o.build();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.krea2TimeMod failed: ") + e.what());
+            _caught = true;
+            _err = std::string("Pipeline.krea2TimeMod failed: ") + e.what();
+        }
+        return _caught ? ev::throwError(_err) : ev::undefined();
     }
 }
 
@@ -71,13 +81,17 @@ Value krea2SetGateScale(Value thisVal, std::span<const Value> args) {
         return ev::throwTypeError(
             "Pipeline.krea2SetGateScale(txtScale, imgScale, blockLo, blockHi): numeric args required");
     }
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->krea_set_gate_scale(static_cast<float>(numAt(args, 0)),
                                          static_cast<float>(numAt(args, 1)),
                                          i32At(args, 2), i32At(args, 3));
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.krea2SetGateScale failed: ") + e.what());
+            _err = std::string("Pipeline.krea2SetGateScale failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -96,11 +110,15 @@ Value krea2SetGateMask(Value thisVal, std::span<const Value> args) {
     if (args.size() < 3 || !ev::isNumber(args[1]) || !ev::isNumber(args[2])) {
         return ev::throwTypeError("Pipeline.krea2SetGateMask(mask, blockLo, blockHi): integer range required");
     }
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->krea_set_gate_mask(mask, i32At(args, 1), i32At(args, 2));
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.krea2SetGateMask failed: ") + e.what());
+            _err = std::string("Pipeline.krea2SetGateMask failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -110,11 +128,15 @@ Value krea2CaptureGates(Value thisVal, std::span<const Value> args) {
     if (!w || !w->pipeline) return ev::throwTypeError("Pipeline.krea2CaptureGates: not a loaded Pipeline");
     if (w->busy.load(std::memory_order_acquire)) return ev::throwError(kPipelineBusy);
     const bool enable = !args.empty() && ev::toBool(args[0]);
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->krea_capture_gates(enable);
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.krea2CaptureGates failed: ") + e.what());
+            _err = std::string("Pipeline.krea2CaptureGates failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -125,7 +147,9 @@ Value krea2Gates(Value thisVal, std::span<const Value>) {
     if (!w || !w->pipeline) return ev::throwTypeError("Pipeline.krea2Gates: not a loaded Pipeline");
     // The sink is rewritten by every step a background generate takes.
     if (w->busy.load(std::memory_order_acquire)) return ev::throwError(kPipelineBusy);
-    try {
+    {
+        std::string _err;
+        try {
         std::vector<float> flat = w->pipeline->krea_gates();
         const int rows = w->pipeline->krea_num_layers();
         const int cols = rows > 0 ? static_cast<int>(flat.size() / static_cast<size_t>(rows)) : 0;
@@ -136,7 +160,9 @@ Value krea2Gates(Value thisVal, std::span<const Value>) {
         o.set("data", d.get());
         return o.build();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.krea2Gates failed: ") + e.what());
+            _err = std::string("Pipeline.krea2Gates failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -144,10 +170,14 @@ Value krea2Gates(Value thisVal, std::span<const Value>) {
 Value krea2HiddenSize(Value thisVal, std::span<const Value>) {
     auto* w = unwrapPipeline(thisVal);
     if (!w || !w->pipeline) return ev::throwTypeError("Pipeline.krea2HiddenSize: not a loaded Pipeline");
-    try {
+    {
+        std::string _err;
+        try {
         return ev::fromDouble(w->pipeline->krea_hidden_size());
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.krea2HiddenSize failed: ") + e.what());
+            _err = std::string("Pipeline.krea2HiddenSize failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -155,10 +185,14 @@ Value krea2HiddenSize(Value thisVal, std::span<const Value>) {
 Value krea2NumLayers(Value thisVal, std::span<const Value>) {
     auto* w = unwrapPipeline(thisVal);
     if (!w || !w->pipeline) return ev::throwTypeError("Pipeline.krea2NumLayers: not a loaded Pipeline");
-    try {
+    {
+        std::string _err;
+        try {
         return ev::fromDouble(w->pipeline->krea_num_layers());
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.krea2NumLayers failed: ") + e.what());
+            _err = std::string("Pipeline.krea2NumLayers failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -176,10 +210,14 @@ Value krea2EncodePromptTaps(Value thisVal, std::span<const Value> args) {
         return ev::throwTypeError("Pipeline.krea2EncodePromptTaps(prompt): prompt string required");
     }
     std::string prompt = ev::toUtf8(args[0]);
-    try {
+    {
+        std::string _err;
+        try {
         return textConditioningToJs(w->pipeline->krea_encode_prompt_taps(prompt));
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.krea2EncodePromptTaps failed: ") + e.what());
+            _err = std::string("Pipeline.krea2EncodePromptTaps failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -194,10 +232,14 @@ Value krea2EncodeText(Value thisVal, std::span<const Value> args) {
     if (args.size() < 2 || !tensorFromJs(args[0], embeds) || !tensorFromJs(args[1], mask)) {
         return ev::throwTypeError("Pipeline.krea2EncodeText(embeds, mask): {rows,cols,data} tensors required");
     }
-    try {
+    {
+        std::string _err;
+        try {
         return tensorToJs(w->pipeline->krea_encode_text(embeds, mask));
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.krea2EncodeText failed: ") + e.what());
+            _err = std::string("Pipeline.krea2EncodeText failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -225,10 +267,14 @@ Value krea2EncodeImagePrompt(Value thisVal, std::span<const Value> args) {
         return ev::throwTypeError(
             "Pipeline.krea2EncodeImagePrompt(pixels, H, W): pixels must be a Float32Array of length 3*H*W");
     }
-    try {
+    {
+        std::string _err;
+        try {
         return textConditioningToJs(w->pipeline->krea_encode_image_prompt(px, H, W));
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.krea2EncodeImagePrompt failed: ") + e.what());
+            _err = std::string("Pipeline.krea2EncodeImagePrompt failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -267,7 +313,9 @@ Value krea2PrimeFromTaps(Value thisVal, std::span<const Value> args) {
         haveUncond = true;
     }
 
-    try {
+    {
+        std::string _err;
+        try {
         auto sw = std::make_unique<PipelineStateWrapper>();
         sw->opts = opts;
         sw->state = w->pipeline->krea_prime_from_taps(
@@ -275,7 +323,9 @@ Value krea2PrimeFromTaps(Value thisVal, std::span<const Value> args) {
         Value st = g_pipelineStateClass.createInstance(std::move(sw));
         return attachPipelineToState(st, self.get());
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.krea2PrimeFromTaps failed: ") + e.what());
+            _err = std::string("Pipeline.krea2PrimeFromTaps failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 

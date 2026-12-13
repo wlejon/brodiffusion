@@ -5,6 +5,7 @@
 // native_diffusion_krea2.cpp; PipelineState lives in native_diffusion_state.cpp.
 
 #include "host_diffusion_internal.h"
+#include "embed/embed_bind.h"
 #include <brodiffusion/version.h>
 #include <brodiffusion/scheduler.h>
 #include <brodiffusion/lcm_scheduler.h>
@@ -170,6 +171,26 @@ void shutdownDiffusionAsync() {
     }
 }
 
+struct DiffusionJobHandle {
+    std::shared_ptr<DiffusionWork> work;
+    PipelineWrapper* pw = nullptr;
+    void cancel() noexcept {
+        if (work) work->cancel.store(true, std::memory_order_release);
+        if (pw) pw->cancel_requested.store(true, std::memory_order_relaxed);
+    }
+    bool done() const noexcept { return work && work->finished.load(std::memory_order_acquire); }
+    void wait() {
+        if (!work) return;
+        while (!work->finished.load(std::memory_order_acquire)) {
+            tickDiffusionAsync();
+            if (work->finished.load(std::memory_order_acquire)) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        tickDiffusionAsync();
+    }
+};
+static HostClass g_diffusionJobClass;
+
 // `self` roots the Pipeline for the job's lifetime, so `w` outlives the
 // worker; both it and `onDone` arrive rooted because the caller has already
 // allocated (parseGenerateOptions) since it was handed them.
@@ -218,28 +239,27 @@ static Value dispatchGenerateAsync(const ev::Persistent& self, PipelineWrapper* 
         s_diffusionJobs.push_back(std::move(job));
     }
 
-    ObjectBuilder h;
-    h.def("cancel", 0, [work, w](Value, std::span<const Value>) -> Value {
-        work->cancel.store(true, std::memory_order_release);
-        if (w) w->cancel_requested.store(true, std::memory_order_relaxed);
-        return ev::undefined();
-    });
-    h.accessor("done", [work](Value, std::span<const Value>) -> Value {
-        return ev::fromBool(work->finished.load(std::memory_order_acquire));
-    }, nullptr);
-    h.def("wait", 0, [work](Value, std::span<const Value>) -> Value {
-        while (!work->finished.load(std::memory_order_acquire)) {
-            tickDiffusionAsync();
-            if (work->finished.load(std::memory_order_acquire)) break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-        tickDiffusionAsync();
-        return ev::undefined();
-    });
-    return h.build();
+    auto handle = std::make_unique<DiffusionJobHandle>();
+    handle->work = std::move(work);
+    handle->pw = w;
+    return g_diffusionJobClass.createInstance(std::move(handle));
 }
 
 namespace {
+
+bool resolveDerivedSizeSafe(brodiffusion::pipeline::Pipeline& p,
+                            brodiffusion::pipeline::GenerateOptions& opts,
+                            const std::string& label, Value& errVal) {
+    std::string err;
+    try {
+        resolveDerivedSize(p, opts);
+        return true;
+    } catch (const std::exception& e) {
+        err = e.what();
+    }
+    errVal = ev::throwError(label + " failed: " + err);
+    return false;
+}
 
 Value pipelineGenerate(Value thisVal, std::span<const Value> args) {
     auto* w = unwrapPipeline(thisVal);
@@ -258,11 +278,7 @@ Value pipelineGenerate(Value thisVal, std::span<const Value> args) {
     const bool outputTensor = propBool(opt.get(), "outputTensor");
     auto opts = parseGenerateOptions(opt.get());
     if (PathRefusal r = checkImagesAccess(opts)) return throwRefusal(r);
-    try {
-        resolveDerivedSize(*w->pipeline, opts);
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.generate failed: ") + e.what());
-    }
+    if (Value errVal; !resolveDerivedSizeSafe(*w->pipeline, opts, "Pipeline.generate", errVal)) return errVal;
 
     ev::Persistent onDone(ev::isObject(opt.get()) ? ev::getProperty(opt.get(), "onDone") : ev::undefined());
     const bool isAsync = ev::isFunction(onDone.get()) || propBool(opt.get(), "async");
@@ -272,6 +288,7 @@ Value pipelineGenerate(Value thisVal, std::span<const Value> args) {
                                      includeFp32, outputTensor, onDone);
     }
 
+    std::string _err;
     try {
         w->cancel_requested.store(false, std::memory_order_relaxed);
         opts.should_cancel = [w]() {
@@ -284,8 +301,9 @@ Value pipelineGenerate(Value thisVal, std::span<const Value> args) {
         b.set("cancelled", true);
         return b.build();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.generate failed: ") + e.what());
+        _err = std::string("Pipeline.generate failed: ") + e.what();
     }
+    return ev::throwError(_err);
 }
 
 Value pipelineGenerateAsync(Value thisVal, std::span<const Value> args) {
@@ -303,11 +321,7 @@ Value pipelineGenerateAsync(Value thisVal, std::span<const Value> args) {
     const bool outputTensor = propBool(opt.get(), "outputTensor");
     auto opts = parseGenerateOptions(opt.get());
     if (PathRefusal r = checkImagesAccess(opts)) return throwRefusal(r);
-    try {
-        resolveDerivedSize(*w->pipeline, opts);
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.generateAsync failed: ") + e.what());
-    }
+    if (Value errVal; !resolveDerivedSizeSafe(*w->pipeline, opts, "Pipeline.generateAsync", errVal)) return errVal;
     ev::Persistent onDone(ev::isObject(opt.get()) ? ev::getProperty(opt.get(), "onDone") : ev::undefined());
 
     return dispatchGenerateAsync(self, w, std::move(prompt), std::move(opts),
@@ -331,11 +345,7 @@ Value generateWithImages(const ev::Persistent& self, PipelineWrapper* w, const s
     opts.init_image_path = initPath;
     if (!maskPath.empty()) opts.mask_image_path = maskPath;
     if (PathRefusal r = checkImagesAccess(opts)) return throwRefusal(r);
-    try {
-        resolveDerivedSize(*w->pipeline, opts);
-    } catch (const std::exception& e) {
-        return ev::throwError(label + " failed: " + e.what());
-    }
+    if (Value errVal; !resolveDerivedSizeSafe(*w->pipeline, opts, label, errVal)) return errVal;
 
     ev::Persistent onDone(ev::isObject(opt.get()) ? ev::getProperty(opt.get(), "onDone") : ev::undefined());
     const bool isAsync = ev::isFunction(onDone.get()) || propBool(opt.get(), "async");
@@ -344,6 +354,7 @@ Value generateWithImages(const ev::Persistent& self, PipelineWrapper* w, const s
         return dispatchGenerateAsync(self, w, prompt, std::move(opts), includeFp32, outputTensor, onDone);
     }
 
+    std::string _err;
     try {
         w->cancel_requested.store(false, std::memory_order_relaxed);
         opts.should_cancel = [w]() {
@@ -356,8 +367,9 @@ Value generateWithImages(const ev::Persistent& self, PipelineWrapper* w, const s
         b.set("cancelled", true);
         return b.build();
     } catch (const std::exception& e) {
-        return ev::throwError(label + " failed: " + e.what());
+        _err = label + " failed: " + e.what();
     }
+    return ev::throwError(_err);
 }
 
 Value pipelineImageToImage(Value thisVal, std::span<const Value> args) {
@@ -400,7 +412,9 @@ Value pipelineLoadWeights(Value thisVal, std::span<const Value> args) {
     }
 
     std::string p0 = resolveDiffusionPath(ev::toUtf8(args[0]));
-    try {
+    {
+        std::string _err;
+        try {
         if (args.size() >= 3) {
             if (!ev::isString(args[1]) || !ev::isString(args[2])) {
                 return ev::throwTypeError(
@@ -430,7 +444,9 @@ Value pipelineLoadWeights(Value thisVal, std::span<const Value> args) {
         w->weights_loaded = true;
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.loadWeights failed: ") + e.what());
+            _err = std::string("Pipeline.loadWeights failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -456,11 +472,15 @@ Value pipelineReloadTextEncoder(Value thisVal, std::span<const Value> args) {
     if (args.size() >= 3 && ev::isObject(args[2])) {
         quantize = propBool(args[2], "quantizeWeights", true);
     }
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->reload_krea2_text_encoder(dir, tePath, quantize);
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.reloadTextEncoder failed: ") + e.what());
+            _err = std::string("Pipeline.reloadTextEncoder failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -480,13 +500,17 @@ Value pipelineApplyLora(Value thisVal, std::span<const Value> args) {
     float scale = 1.0f;
     if (args.size() > 1 && ev::isNumber(args[1])) scale = static_cast<float>(numAt(args, 1));
     if (PathRefusal r = checkReadAccess({path})) return throwRefusal(r);
-    try {
+    {
+        std::string _err;
+        try {
         auto f = brotensor::safetensors::File::open(path);
         int group = w->pipeline->apply_lora(f, scale);
         if (group >= 0) return ev::fromDouble(group);
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.applyLora failed: ") + e.what());
+            _err = std::string("Pipeline.applyLora failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -497,11 +521,15 @@ Value pipelineSetLoraScale(Value thisVal, std::span<const Value> args) {
     if (args.size() < 2) return ev::throwTypeError("Pipeline.setLoraScale(index, scale): required");
     int index = i32At(args, 0);
     float scale = static_cast<float>(numAt(args, 1));
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->set_lora_scale(index, scale);
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.setLoraScale failed: ") + e.what());
+            _err = std::string("Pipeline.setLoraScale failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -509,21 +537,29 @@ Value pipelineClearLoras(Value thisVal, std::span<const Value>) {
     auto* w = unwrapPipeline(thisVal);
     if (!w || !w->pipeline) return ev::throwTypeError("Pipeline.clearLoras: not a loaded Pipeline");
     if (w->busy.load(std::memory_order_acquire)) return ev::throwError(kPipelineBusy);
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->clear_loras();
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.clearLoras failed: ") + e.what());
+            _err = std::string("Pipeline.clearLoras failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
 Value pipelineNumLoras(Value thisVal, std::span<const Value>) {
     auto* w = unwrapPipeline(thisVal);
     if (!w || !w->pipeline) return ev::throwTypeError("Pipeline.numLoras: not a loaded Pipeline");
-    try {
+    {
+        std::string _err;
+        try {
         return ev::fromDouble(w->pipeline->num_loras());
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.numLoras failed: ") + e.what());
+            _err = std::string("Pipeline.numLoras failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -542,7 +578,10 @@ Value pipelineAddControlNet(Value thisVal, std::span<const Value> args) {
 
     std::string path = resolveDiffusionPath(ev::toUtf8(args[0]));
     if (PathRefusal r = checkReadAccess({path})) return throwRefusal(r);
-    try {
+    {
+        bool _caught = false;
+        std::string _err;
+        try {
         auto f = brotensor::safetensors::File::open(path);
         int idx = 0;
         if (args.size() > 1 && ev::isObject(args[1])) {
@@ -559,7 +598,10 @@ Value pipelineAddControlNet(Value thisVal, std::span<const Value> args) {
         }
         return ev::fromDouble(idx);
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.addControlNet failed: ") + e.what());
+            _caught = true;
+            _err = std::string("Pipeline.addControlNet failed: ") + e.what();
+        }
+        return _caught ? ev::throwError(_err) : ev::undefined();
     }
 }
 
@@ -571,11 +613,15 @@ Value pipelineRemoveControlNet(Value thisVal, std::span<const Value> args) {
     if (args.empty() || !ev::isNumber(args[0])) {
         return ev::throwTypeError("Pipeline.removeControlNet(index): integer index required");
     }
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->remove_controlnet(i32At(args, 0));
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.removeControlNet failed: ") + e.what());
+            _err = std::string("Pipeline.removeControlNet failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -583,11 +629,15 @@ Value pipelineClearControlNets(Value thisVal, std::span<const Value>) {
     auto* w = unwrapPipeline(thisVal);
     if (!w || !w->pipeline) return ev::throwTypeError("Pipeline.clearControlNets: not a loaded Pipeline");
     if (w->busy.load(std::memory_order_acquire)) return ev::throwError(kPipelineBusy);
-    try {
+    {
+        std::string _err;
+        try {
         w->pipeline->clear_controlnets();
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.clearControlNets failed: ") + e.what());
+            _err = std::string("Pipeline.clearControlNets failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -608,11 +658,15 @@ Value pipelineSigmas(Value thisVal, std::span<const Value>) {
     if (!w || !w->pipeline) return ev::throwTypeError("Pipeline.sigmas: not a loaded Pipeline");
     // A background generate's prime() rewrites the schedule.
     if (w->busy.load(std::memory_order_acquire)) return ev::throwError(kPipelineBusy);
-    try {
+    {
+        std::string _err;
+        try {
         std::vector<float> s = w->pipeline->schedule_sigmas();
         return makeFloat32Array(s.data(), s.size());
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("Pipeline.sigmas failed: ") + e.what());
+            _err = std::string("Pipeline.sigmas failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -707,6 +761,11 @@ void decoratePipeline(ObjectBuilder& proto) {
 } // namespace
 
 void ensureDiffusionClassesInstalled() {
+    ev::bindClass<DiffusionJobHandle, &g_diffusionJobClass>(g_diffusionJobClass, "DiffusionJob")
+        .method<&DiffusionJobHandle::cancel>("cancel")
+        .prop<&DiffusionJobHandle::done>("done")
+        .method<&DiffusionJobHandle::wait>("wait")
+        .install();
     g_pipelineClass.install("Pipeline", 0, nullptr, decoratePipeline);
     g_pipelineStateClass.install("PipelineState", 0, nullptr, decoratePipelineStateProto);
 }
@@ -720,10 +779,16 @@ Value makeDiffusionNamespace() {
     });
 
     diff.def("init", 0, [](Value, std::span<const Value>) -> Value {
-        try {
+        {
+            bool _caught = false;
+            std::string _err;
+            try {
             brotensor::init();
         } catch (const std::exception& e) {
-            return ev::throwError(std::string("bro.diffusion.init failed: ") + e.what());
+                _caught = true;
+                _err = std::string("bro.diffusion.init failed: ") + e.what();
+            }
+            if (_caught) return ev::throwError(_err);
         }
         return ev::undefined();
     });
@@ -762,6 +827,7 @@ Value makeDiffusionNamespace() {
             return ev::throwError(std::string("loadModel failed: model dir not found: ") + dir);
         }
 
+        std::string _err;
         try {
             brotensor::init();
             auto w = std::make_unique<PipelineWrapper>();
@@ -775,8 +841,9 @@ Value makeDiffusionNamespace() {
             b.set("cancelled", true);
             return b.build();
         } catch (const std::exception& e) {
-            return ev::throwError(std::string("loadModel failed: ") + e.what());
+            _err = std::string("loadModel failed: ") + e.what();
         }
+        return ev::throwError(_err);
     });
 
     diff.def("createPipeline", 1, [](Value, std::span<const Value> args) -> Value {
@@ -805,7 +872,9 @@ Value makeDiffusionNamespace() {
         bool quantize = propBool(cfgArg.get(), "quantizeWeights");
         if (PathRefusal r = checkReadAccess({vocabPath, mergesPath})) return throwRefusal(r);
 
-        try {
+        {
+            std::string _err;
+            try {
             brotensor::init();
             auto tok = brolm::clip::Tokenizer::load(vocabPath, mergesPath);
             brodiffusion::pipeline::PipelineConfig cfg;
@@ -826,7 +895,9 @@ Value makeDiffusionNamespace() {
             w->pipeline = std::make_unique<brodiffusion::pipeline::Pipeline>(cfg, std::move(tok));
             return g_pipelineClass.createInstance(std::move(w));
         } catch (const std::exception& e) {
-            return ev::throwError(std::string("createPipeline failed: ") + e.what());
+                _err = std::string("createPipeline failed: ") + e.what();
+            }
+            return ev::throwError(_err);
         }
     });
 
@@ -860,11 +931,15 @@ Value makeDiffusionNamespace() {
             return ev::throwTypeError("expandNoise: src buffer smaller than c*h*w");
         }
 
-        try {
+        {
+            std::string _err;
+            try {
             std::vector<float> expanded = brodiffusion::pipeline::expand_init_noise(src, c, h, w, k, seed);
             return makeFloat32Array(expanded.data(), expanded.size());
         } catch (const std::exception& e) {
-            return ev::throwError(std::string("expandNoise failed: ") + e.what());
+                _err = std::string("expandNoise failed: ") + e.what();
+            }
+            return ev::throwError(_err);
         }
     });
 

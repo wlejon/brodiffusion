@@ -116,7 +116,10 @@ Value readStage(Value thisVal, std::span<const Value> args, Stage stage, const c
         return ev::throwTypeError(std::string("TerrainWorld.") + who + ": " + err);
     }
     const bool weighted = args.size() > 4 && propBool(args[4], "weighted");
-    try {
+    {
+        bool _caught = false;
+        std::string _err;
+        try {
         td::TileBuffer t;
         switch (stage) {
             case Stage::Coarse:
@@ -137,7 +140,10 @@ Value readStage(Value thisVal, std::span<const Value> args, Stage stage, const c
         }
         return tileToJs(t);
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("TerrainWorld.") + who + " failed: " + e.what());
+            _caught = true;
+            _err = std::string("TerrainWorld.") + who + " failed: " + e.what();
+        }
+        return _caught ? ev::throwError(_err) : ev::undefined();
     }
 }
 
@@ -231,13 +237,17 @@ Value loadTerrain(Value, std::span<const Value> args) {
         return ev::throwError("bro.diffusion.loadTerrain: no config.json in " + dir +
                               " (a converted terrain-diffusion checkpoint dir)");
     }
-    try {
+    {
+        std::string _err;
+        try {
         brotensor::init();
         auto w = std::make_unique<TerrainWrapper>();
         w->world = std::make_unique<td::WorldPipeline>(dir, seed);
         return g_terrainClass.createInstance(std::move(w));
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("bro.diffusion.loadTerrain failed: ") + e.what());
+            _err = std::string("bro.diffusion.loadTerrain failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 

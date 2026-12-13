@@ -37,7 +37,9 @@ Value vaeLoadWeights(Value thisVal, std::span<const Value> args) {
         return ev::throwError("VAE.loadWeights failed: file not found: " + path);
     }
 
-    try {
+    {
+        std::string _err;
+        try {
         brotensor::init();
         auto f = brotensor::safetensors::File::open(path);
         if (!w->decoder) {
@@ -60,7 +62,9 @@ Value vaeLoadWeights(Value thisVal, std::span<const Value> args) {
         w->weights_loaded = true;
         return ev::undefined();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("VAE.loadWeights failed: ") + e.what());
+            _err = std::string("VAE.loadWeights failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -105,7 +109,9 @@ Value vaeDecode(Value thisVal, std::span<const Value> args) {
         return ev::throwTypeError("VAE.decode: latent buffer smaller than in_channels * H_lat * W_lat");
     }
 
-    try {
+    {
+        std::string _err;
+        try {
         brotensor::init();
         brotensor::Tensor latent;
         if (brotensor::compute_dtype() == brotensor::Dtype::FP16) {
@@ -133,7 +139,9 @@ Value vaeDecode(Value thisVal, std::span<const Value> args) {
         int outW = W_lat * 8;
         return makeImageResult(nchw, outH, outW);
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("VAE.decode failed: ") + e.what());
+            _err = std::string("VAE.decode failed: ") + e.what();
+        }
+        return ev::throwError(_err);
     }
 }
 
@@ -153,7 +161,10 @@ Value vaeEncode(Value thisVal, std::span<const Value> args) {
         return ev::throwTypeError("VAE.encode: image dimensions must be multiples of 8");
     }
 
-    try {
+    {
+        bool _caught = false;
+        std::string _err;
+        try {
         brotensor::init();
         const int plane = iw * ih;
         std::vector<float> nchw(static_cast<size_t>(3) * plane);
@@ -196,7 +207,10 @@ Value vaeEncode(Value thisVal, std::span<const Value> args) {
         }
         return res.build();
     } catch (const std::exception& e) {
-        return ev::throwError(std::string("VAE.encode failed: ") + e.what());
+            _caught = true;
+            _err = std::string("VAE.encode failed: ") + e.what();
+        }
+        return _caught ? ev::throwError(_err) : ev::undefined();
     }
 }
 
