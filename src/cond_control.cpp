@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <stdexcept>
 
 namespace brodiffusion {
@@ -28,6 +29,13 @@ T read_pod(std::ifstream& f, const char* what) {
 void CondControl::load(const std::string& path, bool merge) {
     std::ifstream f(path, std::ios::binary);
     if (!f) throw std::runtime_error("CondControl::load: cannot open " + path);
+    f.seekg(0, std::ios::end);
+    const std::streampos end_pos = f.tellg();
+    if (end_pos < 12) {
+        throw std::runtime_error("CondControl::load: truncated BCD1 header in " + path);
+    }
+    const std::uint64_t file_bytes = static_cast<std::uint64_t>(end_pos);
+    f.seekg(0, std::ios::beg);
 
     char magic[4];
     f.read(magic, 4);
@@ -39,25 +47,34 @@ void CondControl::load(const std::string& path, bool merge) {
     if (n_axes <= 0 || dim <= 0) {
         throw std::runtime_error("CondControl::load: nonpositive n_axes/dim in " + path);
     }
+    const std::uint64_t rem_after_hdr = file_bytes - 12u;
+    const std::uint64_t dir_bytes = static_cast<std::uint64_t>(dim) * sizeof(float);
+    const std::uint64_t min_per_axis = 8u + dir_bytes;  // name_len(4) + scale(4) + dir
+    if (static_cast<std::uint64_t>(n_axes) > rem_after_hdr / min_per_axis) {
+        throw std::runtime_error("CondControl::load: header dimensions exceed file size in " + path);
+    }
+    std::uint64_t rem = rem_after_hdr;
 
     std::vector<std::string> names;
     std::vector<float> scale, dirs;
     std::unordered_map<std::string, int> index;
-    names.reserve(n_axes);
-    scale.reserve(n_axes);
-    dirs.resize(static_cast<std::size_t>(n_axes) * dim);
+    names.reserve(static_cast<std::size_t>(n_axes));
+    scale.reserve(static_cast<std::size_t>(n_axes));
+    dirs.resize(static_cast<std::size_t>(n_axes) * static_cast<std::size_t>(dim));
 
     for (int k = 0; k < n_axes; ++k) {
         const int len = read_pod<std::int32_t>(f, "name_len");
-        if (len < 0 || len > (1 << 20)) {
+        if (len < 0 || len > (1 << 20) ||
+            static_cast<std::uint64_t>(len) + 8u + dir_bytes > rem) {
             throw std::runtime_error("CondControl::load: implausible name length in " + path);
         }
+        rem -= static_cast<std::uint64_t>(len) + 8u + dir_bytes;
         std::string name(static_cast<std::size_t>(len), '\0');
         f.read(name.data(), len);
         if (!f) throw std::runtime_error("CondControl::load: truncated reading axis name in " + path);
         const float s = read_pod<float>(f, "scale");
-        f.read(reinterpret_cast<char*>(&dirs[static_cast<std::size_t>(k) * dim]),
-               static_cast<std::streamsize>(sizeof(float) * dim));
+        f.read(reinterpret_cast<char*>(&dirs[static_cast<std::size_t>(k) * static_cast<std::size_t>(dim)]),
+               static_cast<std::streamsize>(dir_bytes));
         if (!f) throw std::runtime_error("CondControl::load: truncated reading axis direction in " + path);
         index[name] = k;
         names.push_back(std::move(name));
@@ -226,6 +243,10 @@ void CondControl::apply(brotensor::Tensor& emb, int row_end,
     // Steer rows [row_start, end): clamp the caller's row_end (CLIP EOS index)
     // into range; <0 means "all rows" (Sana, whose conditioning has no
     // padding tail).
+    if (row_start < 0) {
+        throw std::runtime_error("CondControl::apply: negative row_start");
+    }
+    if (rows <= 0) return;
     const int end = (row_end >= 0 && row_end <= rows) ? row_end : rows;
     if (end - row_start < 1) return;  // nothing to steer
 

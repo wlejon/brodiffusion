@@ -298,9 +298,10 @@ Value krea2PrimeFromTaps(Value thisVal, std::span<const Value> args) {
     }
     auto opts = parseGenerateOptions(args.size() >= 3 ? args[2] : ev::undefined());
     if (PathRefusal r = checkImagesAccess(opts)) return throwRefusal(r);
-    w->cancel_requested.store(false, std::memory_order_relaxed);
-    opts.should_cancel = [w]() {
-        return w->cancel_requested.load(std::memory_order_relaxed);
+    auto cancelFlag = w->cancel_requested;
+    cancelFlag->store(false, std::memory_order_relaxed);
+    opts.should_cancel = [cancelFlag]() {
+        return cancelFlag->load(std::memory_order_relaxed);
     };
 
     brotensor::Tensor uembeds, umask;

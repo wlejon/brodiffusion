@@ -10,6 +10,7 @@
 
 #include "embed/embed_access.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <system_error>
 
@@ -299,7 +300,12 @@ brodiffusion::pipeline::GenerateOptions parseGenerateOptions(Value v) {
     {
         ev::Persistent controls(ev::getProperty(root.get(), "controls"));
         const uint32_t count = arrayLength(controls.get());
-        o.controls.reserve(count);
+        constexpr uint32_t kMaxControls = 256;
+        if (count > kMaxControls) {
+            ev::throwRangeError("GenerateOptions.controls length exceeds limit (" +
+                                std::to_string(kMaxControls) + ")");
+        }
+        o.controls.reserve(std::min<uint32_t>(count, 64));
         for (uint32_t i = 0; i < count; ++i) {
             Value cEntry = ev::getElement(controls.get(), i);
             brodiffusion::pipeline::ControlNetInput ci;
@@ -323,7 +329,12 @@ brodiffusion::pipeline::GenerateOptions parseGenerateOptions(Value v) {
     {
         ev::Persistent images(ev::getProperty(root.get(), "conditionImages"));
         const uint32_t count = arrayLength(images.get());
-        o.condition_images.reserve(count);
+        constexpr uint32_t kMaxConditionImages = 256;
+        if (count > kMaxConditionImages) {
+            ev::throwRangeError("GenerateOptions.conditionImages length exceeds limit (" +
+                                std::to_string(kMaxConditionImages) + ")");
+        }
+        o.condition_images.reserve(std::min<uint32_t>(count, 64));
         for (uint32_t i = 0; i < count; ++i) {
             Value entry = ev::getElement(images.get(), i);
             brodiffusion::pipeline::ConditionImage ci;

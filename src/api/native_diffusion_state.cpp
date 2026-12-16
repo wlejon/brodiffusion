@@ -21,13 +21,15 @@ namespace {
 //                 pre-softmax logit bias; length must equal numXAttnBlocks().
 // Supplying attnBias forces trace mode internally (brodiffusion contract).
 Value stateStepOnce(Value thisVal, std::span<const Value> args) {
-    auto* sw = unwrapPipelineState(thisVal);
+    ev::Persistent selfPin(thisVal);
+    auto* sw = unwrapPipelineState(selfPin.get());
     if (!sw) return ev::throwTypeError("PipelineState.stepOnce: not a PipelineState");
-    PipelineWrapper* pw = pipelineWrapperOfState(thisVal);  // thisVal is stale after this
+    ev::Persistent pipePin(ev::getProperty(selfPin.get(), "__pipeline"));
+    PipelineWrapper* pw = unwrapPipeline(pipePin.get());
     brodiffusion::pipeline::Pipeline* pipe = pw ? pw->pipeline.get() : nullptr;
     if (!pipe) return ev::throwError("PipelineState.stepOnce: pipeline handle lost");
     if (pw->busy.load(std::memory_order_acquire)) return ev::throwError(kPipelineBusy);
-    if (pw->cancel_requested.load(std::memory_order_relaxed)) {
+    if (pw->cancel_requested->load(std::memory_order_relaxed)) {
         ObjectBuilder b;
         b.set("cancelled", true);
         return b.build();
@@ -130,9 +132,11 @@ Value stateStepOnce(Value thisVal, std::span<const Value> args) {
 // decode(opts?) -> { width, height, data } — VAE-decode the current latent.
 // opts.includeFp32 attaches the raw NCHW FP32 buffer as `fp32`.
 Value stateDecode(Value thisVal, std::span<const Value> args) {
-    auto* sw = unwrapPipelineState(thisVal);
+    ev::Persistent selfPin(thisVal);
+    auto* sw = unwrapPipelineState(selfPin.get());
     if (!sw) return ev::throwTypeError("PipelineState.decode: not a PipelineState");
-    PipelineWrapper* pw = pipelineWrapperOfState(thisVal);
+    ev::Persistent pipePin(ev::getProperty(selfPin.get(), "__pipeline"));
+    PipelineWrapper* pw = unwrapPipeline(pipePin.get());
     brodiffusion::pipeline::Pipeline* pipe = pw ? pw->pipeline.get() : nullptr;
     if (!pipe) return ev::throwError("PipelineState.decode: pipeline handle lost");
     if (pw->busy.load(std::memory_order_acquire)) return ev::throwError(kPipelineBusy);
@@ -302,9 +306,10 @@ Value pipelinePrime(Value thisVal, std::span<const Value> args) {
         }
         if (_caught) return ev::throwError(_err);
     }
-    w->cancel_requested.store(false, std::memory_order_relaxed);
-    opts.should_cancel = [w]() {
-        return w->cancel_requested.load(std::memory_order_relaxed);
+    auto cancelFlag = w->cancel_requested;
+    cancelFlag->store(false, std::memory_order_relaxed);
+    opts.should_cancel = [cancelFlag]() {
+        return cancelFlag->load(std::memory_order_relaxed);
     };
 
     {
@@ -325,12 +330,14 @@ Value pipelinePrime(Value thisVal, std::span<const Value> args) {
 // Pipeline.stepOnce(state, ctrl?) / Pipeline.decode(state) — the pipeline-side
 // convenience forms; accepts optional trace and attnBias/logitBias control.
 Value pipelineStepOnce(Value thisVal, std::span<const Value> args) {
-    auto* w = unwrapPipeline(thisVal);
+    ev::Persistent selfPin(thisVal);
+    auto* w = unwrapPipeline(selfPin.get());
     if (!w || !w->pipeline) return ev::throwTypeError("Pipeline.stepOnce: not a loaded Pipeline");
     if (w->busy.load(std::memory_order_acquire)) return ev::throwError(kPipelineBusy);
     if (args.empty()) return ev::throwTypeError("Pipeline.stepOnce(state, ctrl?): state required");
 
-    auto* sw = unwrapPipelineState(args[0]);
+    ev::Persistent statePin(args[0]);
+    auto* sw = unwrapPipelineState(statePin.get());
     if (!sw) return ev::throwTypeError("Pipeline.stepOnce: expected PipelineState argument");
 
     bool wantTrace = false;
@@ -396,13 +403,13 @@ Value pipelineStepOnce(Value thisVal, std::span<const Value> args) {
         bool _caught = false;
         std::string _err;
         try {
-        if (w->cancel_requested.load(std::memory_order_relaxed)) {
+        if (w->cancel_requested->load(std::memory_order_relaxed)) {
             ObjectBuilder b;
             b.set("cancelled", true);
             return b.build();
         }
         w->pipeline->step_once(sw->state, sw->opts, tracePtr, biasPtr);
-        if (w->cancel_requested.load(std::memory_order_relaxed)) {
+        if (w->cancel_requested->load(std::memory_order_relaxed)) {
             ObjectBuilder b;
             b.set("cancelled", true);
             return b.build();
@@ -434,12 +441,14 @@ Value pipelineStepOnce(Value thisVal, std::span<const Value> args) {
 }
 
 Value pipelineDecode(Value thisVal, std::span<const Value> args) {
-    auto* w = unwrapPipeline(thisVal);
+    ev::Persistent selfPin(thisVal);
+    auto* w = unwrapPipeline(selfPin.get());
     if (!w || !w->pipeline) return ev::throwTypeError("Pipeline.decode: not a loaded Pipeline");
     if (w->busy.load(std::memory_order_acquire)) return ev::throwError(kPipelineBusy);
     if (args.empty()) return ev::throwTypeError("Pipeline.decode(state): state required");
 
-    auto* sw = unwrapPipelineState(args[0]);
+    ev::Persistent statePin(args[0]);
+    auto* sw = unwrapPipelineState(statePin.get());
     if (!sw) return ev::throwTypeError("Pipeline.decode: expected PipelineState argument");
 
     const bool includeFp32 = args.size() > 1 && propBool(args[1], "includeFp32");
@@ -503,8 +512,8 @@ void decoratePipelineStateProto(ObjectBuilder& proto) {
     });
     proto.def("cancel", 0, [](Value thisVal, std::span<const Value>) -> Value {
         Value p = ev::getProperty(thisVal, "__pipeline");
-        if (auto* pw = unwrapPipeline(p)) {
-            pw->cancel_requested.store(true, std::memory_order_relaxed);
+        if (auto* pw = unwrapPipeline(p); pw && pw->cancel_requested) {
+            pw->cancel_requested->store(true, std::memory_order_relaxed);
         }
         return ev::undefined();
     });

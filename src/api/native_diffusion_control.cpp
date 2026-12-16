@@ -271,6 +271,7 @@ Value pipelineSetIdentityAnchor(Value thisVal, std::span<const Value> args) {
     if (args.empty() || !ev::isString(args[0])) {
         return ev::throwTypeError("Pipeline.setIdentityAnchor(prompt, opts?): prompt string required");
     }
+    ev::Persistent selfPin(thisVal);
     std::string prompt = ev::toUtf8(args[0]);
     ev::Persistent opt(args.size() > 1 ? args[1] : ev::undefined());
     const bool includeFp32 = propBool(opt.get(), "includeFp32");
@@ -279,9 +280,10 @@ Value pipelineSetIdentityAnchor(Value thisVal, std::span<const Value> args) {
 
     std::string _err;
     try {
-        w->cancel_requested.store(false, std::memory_order_relaxed);
-        opts.should_cancel = [w]() {
-            return w->cancel_requested.load(std::memory_order_relaxed);
+        auto cancelFlag = w->cancel_requested;
+        cancelFlag->store(false, std::memory_order_relaxed);
+        opts.should_cancel = [cancelFlag]() {
+            return cancelFlag->load(std::memory_order_relaxed);
         };
         std::vector<float> img = w->pipeline->capture_identity_anchor(prompt, opts);
         return makeImageResult(img, opts.height, opts.width, includeFp32);

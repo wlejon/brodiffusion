@@ -71,7 +71,7 @@ static thread_local std::vector<std::unique_ptr<DiffusionJob>> s_diffusionJobs;
 static thread_local std::mutex s_diffusionJobsMtx;
 
 static void cancelJobsForPipeline(PipelineWrapper* pw) {
-    if (pw) pw->cancel_requested.store(true, std::memory_order_relaxed);
+    if (pw && pw->cancel_requested) pw->cancel_requested->store(true, std::memory_order_relaxed);
     std::lock_guard<std::mutex> lock(s_diffusionJobsMtx);
     for (auto& job : s_diffusionJobs) {
         if (!pw || job->pw == pw) job->work->cancel.store(true, std::memory_order_release);
@@ -88,7 +88,9 @@ static void cancelAllDiffusionJobs() {
     g_loadCancelEpoch.fetch_add(1, std::memory_order_acq_rel);
     {
         std::lock_guard<std::mutex> lock(g_pipelineRegMtx);
-        for (auto* pw : g_activePipelines) if (pw) pw->cancel_requested.store(true, std::memory_order_relaxed);
+        for (auto* pw : g_activePipelines) {
+            if (pw && pw->cancel_requested) pw->cancel_requested->store(true, std::memory_order_relaxed);
+        }
     }
     std::lock_guard<std::mutex> lock(s_diffusionJobsMtx);
     for (auto& job : s_diffusionJobs) job->work->cancel.store(true, std::memory_order_release);
@@ -173,10 +175,10 @@ void shutdownDiffusionAsync() {
 
 struct DiffusionJobHandle {
     std::shared_ptr<DiffusionWork> work;
-    PipelineWrapper* pw = nullptr;
+    std::shared_ptr<std::atomic<bool>> cancelFlag;
     void cancel() noexcept {
         if (work) work->cancel.store(true, std::memory_order_release);
-        if (pw) pw->cancel_requested.store(true, std::memory_order_relaxed);
+        if (cancelFlag) cancelFlag->store(true, std::memory_order_relaxed);
     }
     bool done() const noexcept { return work && work->finished.load(std::memory_order_acquire); }
     void wait() {
@@ -214,12 +216,13 @@ static Value dispatchGenerateAsync(const ev::Persistent& self, PipelineWrapper* 
         job->onDone.set(onDone.get());
     }
 
-    w->cancel_requested.store(false, std::memory_order_relaxed);
+    auto cancelFlag = w->cancel_requested;
+    cancelFlag->store(false, std::memory_order_relaxed);
 
-    job->th = std::thread([work, w, prompt = std::move(prompt), opts = std::move(opts)]() mutable {
+    job->th = std::thread([work, w, cancelFlag, prompt = std::move(prompt), opts = std::move(opts)]() mutable {
         try {
-            opts.should_cancel = [w, work]() {
-                return w->cancel_requested.load(std::memory_order_relaxed) ||
+            opts.should_cancel = [cancelFlag, work]() {
+                return cancelFlag->load(std::memory_order_relaxed) ||
                        work->cancel.load(std::memory_order_relaxed);
             };
             work->nchw = w->pipeline->generate(prompt, opts);
@@ -241,7 +244,7 @@ static Value dispatchGenerateAsync(const ev::Persistent& self, PipelineWrapper* 
 
     auto handle = std::make_unique<DiffusionJobHandle>();
     handle->work = std::move(work);
-    handle->pw = w;
+    handle->cancelFlag = std::move(cancelFlag);
     return g_diffusionJobClass.createInstance(std::move(handle));
 }
 
@@ -290,9 +293,10 @@ Value pipelineGenerate(Value thisVal, std::span<const Value> args) {
 
     std::string _err;
     try {
-        w->cancel_requested.store(false, std::memory_order_relaxed);
-        opts.should_cancel = [w]() {
-            return w->cancel_requested.load(std::memory_order_relaxed);
+        auto cancelFlag = w->cancel_requested;
+        cancelFlag->store(false, std::memory_order_relaxed);
+        opts.should_cancel = [cancelFlag]() {
+            return cancelFlag->load(std::memory_order_relaxed);
         };
         std::vector<float> nchw = w->pipeline->generate(prompt, opts);
         return makeImageResult(nchw, opts.height, opts.width, includeFp32, outputTensor);
@@ -356,9 +360,10 @@ Value generateWithImages(const ev::Persistent& self, PipelineWrapper* w, const s
 
     std::string _err;
     try {
-        w->cancel_requested.store(false, std::memory_order_relaxed);
-        opts.should_cancel = [w]() {
-            return w->cancel_requested.load(std::memory_order_relaxed);
+        auto cancelFlag = w->cancel_requested;
+        cancelFlag->store(false, std::memory_order_relaxed);
+        opts.should_cancel = [cancelFlag]() {
+            return cancelFlag->load(std::memory_order_relaxed);
         };
         std::vector<float> nchw = w->pipeline->generate(prompt, opts);
         return makeImageResult(nchw, opts.height, opts.width, includeFp32, outputTensor);

@@ -49,7 +49,7 @@ struct PipelineWrapper {
     std::unique_ptr<brodiffusion::pipeline::Pipeline> pipeline;
     bool weights_loaded = false;
     std::string scheduler_name;
-    std::atomic<bool> cancel_requested{false};
+    std::shared_ptr<std::atomic<bool>> cancel_requested = std::make_shared<std::atomic<bool>>(false);
     // True while a background generate owns the pipeline: the synchronous
     // entry points refuse it rather than drive the same weights and scratch
     // from two threads, and dispose() waits the job out.
