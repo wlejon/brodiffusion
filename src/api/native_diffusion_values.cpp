@@ -126,30 +126,34 @@ Value makeUint8ClampedArray(const uint8_t* data, size_t count) {
 
 Value makeImageResult(const std::vector<float>& nchw, int H, int W, bool includeFp32,
                       bool outputTensor) {
-    const int plane = H * W;
+    if (H <= 0 || W <= 0 ||
+        static_cast<size_t>(H) * static_cast<size_t>(W) > nchw.size() / 3) {
+        return ev::throwRangeError("makeImageResult: invalid dimensions or truncated pixel buffer");
+    }
+    const size_t plane = static_cast<size_t>(H) * static_cast<size_t>(W);
     if (outputTensor) {
         std::vector<float> rgba(static_cast<size_t>(4) * plane);
-        for (int i = 0; i < plane; ++i) {
-            for (int c = 0; c < 3; ++c) {
-                float v = nchw[static_cast<size_t>(c) * plane + i] * 0.5f + 0.5f;
-                if (v < 0.0f) v = 0.0f;
+        for (size_t i = 0; i < plane; ++i) {
+            for (size_t c = 0; c < 3; ++c) {
+                float v = nchw[c * plane + i] * 0.5f + 0.5f;
+                if (!std::isfinite(v) || v < 0.0f) v = 0.0f;
                 else if (v > 1.0f) v = 1.0f;
-                rgba[static_cast<size_t>(4) * i + c] = v;
+                rgba[4 * i + c] = v;
             }
-            rgba[static_cast<size_t>(4) * i + 3] = 1.0f;
+            rgba[4 * i + 3] = 1.0f;
         }
         brotensor::Tensor t = brotensor::Tensor::from_host(rgba.data(), H * W, 4);
         return brotensor::api::createGpuTensorValue(std::move(t));
     }
     std::vector<uint8_t> rgba(static_cast<size_t>(4) * plane);
-    for (int i = 0; i < plane; ++i) {
-        for (int c = 0; c < 3; ++c) {
-            float v = (nchw[static_cast<size_t>(c) * plane + i] * 0.5f + 0.5f) * 255.0f;
-            if (v < 0.0f) v = 0.0f;
+    for (size_t i = 0; i < plane; ++i) {
+        for (size_t c = 0; c < 3; ++c) {
+            float v = (nchw[c * plane + i] * 0.5f + 0.5f) * 255.0f;
+            if (!std::isfinite(v) || v < 0.0f) v = 0.0f;
             else if (v > 255.0f) v = 255.0f;
-            rgba[static_cast<size_t>(4) * i + c] = static_cast<uint8_t>(v + 0.5f);
+            rgba[4 * i + c] = static_cast<uint8_t>(v + 0.5f);
         }
-        rgba[static_cast<size_t>(4) * i + 3] = 255;
+        rgba[4 * i + 3] = 255;
     }
 
     ObjectBuilder res;

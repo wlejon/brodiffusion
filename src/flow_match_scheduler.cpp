@@ -7,6 +7,7 @@
 #include "brotensor/ops.h"
 #include "brotensor/tensor.h"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -24,12 +25,24 @@ namespace {
 }  // namespace
 
 FlowMatch::FlowMatch(const FlowMatchConfig& cfg) : cfg_(cfg) {
-    if (cfg_.num_train_timesteps <= 0) fail("num_train_timesteps must be positive");
-    if (cfg_.shift <= 0.0f) fail("shift must be positive");
+    if (cfg_.num_train_timesteps <= 0 || cfg_.num_train_timesteps > 10'000'000)
+        fail("num_train_timesteps out of range");
+    if (!std::isfinite(cfg_.shift) || cfg_.shift <= 0.0f)
+        fail("shift must be finite and positive");
+    if (!std::isfinite(cfg_.shift_terminal) || cfg_.shift_terminal < 0.0f ||
+        cfg_.shift_terminal >= 1.0f)
+        fail("shift_terminal must be finite and in [0, 1)");
+    if (cfg_.use_dynamic_shifting) {
+        if (cfg_.max_image_seq_len == cfg_.base_image_seq_len)
+            fail("max_image_seq_len must differ from base_image_seq_len");
+        if (!std::isfinite(cfg_.base_shift) || !std::isfinite(cfg_.max_shift))
+            fail("base_shift/max_shift must be finite");
+    }
 }
 
 void FlowMatch::set_timesteps(int num_inference_steps, int image_seq_len) {
-    if (num_inference_steps <= 0) fail("num_inference_steps must be positive");
+    if (num_inference_steps <= 0 || num_inference_steps > 10'000'000)
+        fail("num_inference_steps out of range");
 
     const int N = num_inference_steps;
 
@@ -56,7 +69,7 @@ void FlowMatch::set_timesteps(int num_inference_steps, int image_seq_len) {
                                            cfg_.base_image_seq_len);
         const float b = cfg_.base_shift -
                         m * static_cast<float>(cfg_.base_image_seq_len);
-        const float mu = static_cast<float>(image_seq_len) * m + b;
+        const float mu = std::clamp(static_cast<float>(image_seq_len) * m + b, -40.0f, 40.0f);
         const float exp_mu = std::exp(mu);
         for (int i = 0; i < N; ++i) {
             const float sr = sigma_raw[static_cast<std::size_t>(i)];
@@ -78,9 +91,11 @@ void FlowMatch::set_timesteps(int num_inference_steps, int image_seq_len) {
     if (cfg_.shift_terminal > 0.0f) {
         const float last = 1.0f - sigma[static_cast<std::size_t>(N) - 1];
         const float scale = last / (1.0f - cfg_.shift_terminal);
-        for (int i = 0; i < N; ++i) {
-            float& s = sigma[static_cast<std::size_t>(i)];
-            s = 1.0f - (1.0f - s) / scale;
+        if (scale > 0.0f && std::isfinite(scale)) {
+            for (int i = 0; i < N; ++i) {
+                float& s = sigma[static_cast<std::size_t>(i)];
+                s = 1.0f - (1.0f - s) / scale;
+            }
         }
     }
 

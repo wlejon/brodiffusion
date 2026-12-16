@@ -246,14 +246,16 @@ void FluxDenoiser::load_weights(const std::vector<const st::File*>& shards,
         if (wv.dtype == st::Dtype::F16) {
             std::memcpy(w16.data(), wv.data, n * 2);
         } else if (wv.dtype == st::Dtype::BF16) {
-            const auto* src = reinterpret_cast<const std::uint16_t*>(wv.data);
             for (std::size_t i = 0; i < n; ++i) {
-                w16[i] = bt::fp32_to_fp16_bits(bt::bf16_bits_to_fp32(src[i]));
+                std::uint16_t bits = 0;
+                std::memcpy(&bits, wv.data + i * 2, 2);
+                w16[i] = bt::fp32_to_fp16_bits(bt::bf16_bits_to_fp32(bits));
             }
         } else if (wv.dtype == st::Dtype::F32) {
-            const auto* src = reinterpret_cast<const float*>(wv.data);
             for (std::size_t i = 0; i < n; ++i) {
-                w16[i] = bt::fp32_to_fp16_bits(src[i]);
+                float val = 0.0f;
+                std::memcpy(&val, wv.data + i * 4, 4);
+                w16[i] = bt::fp32_to_fp16_bits(val);
             }
         } else {
             fail(key + ".weight: expected F16/F32/BF16, got " +

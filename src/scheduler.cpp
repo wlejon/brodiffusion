@@ -22,12 +22,16 @@ namespace {
 }  // namespace
 
 DDIM::DDIM(const DDIMConfig& cfg) : cfg_(cfg) {
-    if (cfg_.num_train_timesteps <= 0) fail("num_train_timesteps must be positive");
-    if (cfg_.beta_start <= 0.0f || cfg_.beta_end <= 0.0f ||
+    if (cfg_.num_train_timesteps <= 0 || cfg_.num_train_timesteps > 10'000'000)
+        fail("num_train_timesteps out of range");
+    if (!std::isfinite(cfg_.beta_start) || !std::isfinite(cfg_.beta_end) ||
+        cfg_.beta_start <= 0.0f || cfg_.beta_end <= 0.0f ||
+        cfg_.beta_start >= 1.0f || cfg_.beta_end >= 1.0f ||
         cfg_.beta_end <= cfg_.beta_start) {
         fail("beta_start/beta_end invalid");
     }
-    if (cfg_.steps_offset < 0) fail("steps_offset must be non-negative");
+    if (cfg_.steps_offset < 0 || cfg_.steps_offset >= cfg_.num_train_timesteps)
+        fail("steps_offset out of range");
 
     // scaled_linear betas: linspace(sqrt(b0), sqrt(b1), N)^2.
     const int N = cfg_.num_train_timesteps;
@@ -79,17 +83,18 @@ void DDIM::step(const bt::Tensor& noise_pred,
     const int t = timesteps_[step_index];
     const int t_prev_idx = step_index + 1;
     const int N = cfg_.num_train_timesteps;
-    const int t_clamped = (t >= N) ? N - 1 : t;
+    const int t_clamped = (t >= N) ? N - 1 : (t < 0 ? 0 : t);
     const float alpha_t = alphas_cumprod_[t_clamped];
     const float alpha_t_prev =
         (t_prev_idx < static_cast<int>(timesteps_.size()))
-            ? alphas_cumprod_[timesteps_[t_prev_idx] < N ? timesteps_[t_prev_idx] : N - 1]
+            ? alphas_cumprod_[timesteps_[t_prev_idx] < 0 ? 0
+                              : (timesteps_[t_prev_idx] < N ? timesteps_[t_prev_idx] : N - 1)]
             : final_alpha_cumprod_;
 
-    const float sqrt_at      = std::sqrt(alpha_t);
-    const float sqrt_at_prev = std::sqrt(alpha_t_prev);
-    const float sqrt_1mat    = std::sqrt(1.0f - alpha_t);
-    const float sqrt_1mat_prev = std::sqrt(1.0f - alpha_t_prev);
+    const float sqrt_at      = std::sqrt(std::max(alpha_t, 1e-12f));
+    const float sqrt_at_prev = std::sqrt(std::max(alpha_t_prev, 0.0f));
+    const float sqrt_1mat    = std::sqrt(std::max(1.0f - alpha_t, 0.0f));
+    const float sqrt_1mat_prev = std::sqrt(std::max(1.0f - alpha_t_prev, 0.0f));
 
     // x_{t-1} = A * x_t + B * eps
     const float A = sqrt_at_prev / sqrt_at;

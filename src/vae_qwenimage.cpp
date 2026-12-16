@@ -64,14 +64,16 @@ std::vector<float> view_to_float(const st::TensorView& v, const char* who,
     if (v.dtype == st::Dtype::F32) {
         std::memcpy(out.data(), v.data, static_cast<std::size_t>(n) * sizeof(float));
     } else if (v.dtype == st::Dtype::F16) {
-        const uint16_t* p = reinterpret_cast<const uint16_t*>(v.data);
         for (int64_t i = 0; i < n; ++i) {
-            out[static_cast<std::size_t>(i)] = bt::fp16_bits_to_fp32(p[static_cast<std::size_t>(i)]);
+            uint16_t bits = 0;
+            std::memcpy(&bits, v.data + static_cast<std::size_t>(i) * 2, 2);
+            out[static_cast<std::size_t>(i)] = bt::fp16_bits_to_fp32(bits);
         }
     } else if (v.dtype == st::Dtype::BF16) {
-        const uint16_t* p = reinterpret_cast<const uint16_t*>(v.data);
         for (int64_t i = 0; i < n; ++i) {
-            out[static_cast<std::size_t>(i)] = bt::bf16_bits_to_fp32(p[static_cast<std::size_t>(i)]);
+            uint16_t bits = 0;
+            std::memcpy(&bits, v.data + static_cast<std::size_t>(i) * 2, 2);
+            out[static_cast<std::size_t>(i)] = bt::bf16_bits_to_fp32(bits);
         }
     } else {
         fail(who, key + ": expected F16/F32/BF16, got " + st::dtype_name(v.dtype));

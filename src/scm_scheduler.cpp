@@ -21,8 +21,10 @@ namespace {
 }  // namespace
 
 SCM::SCM(const SCMConfig& cfg) : cfg_(cfg) {
-    if (cfg_.num_train_timesteps <= 0) fail("num_train_timesteps must be positive");
-    if (cfg_.sigma_data <= 0.0f) fail("sigma_data must be positive");
+    if (cfg_.num_train_timesteps <= 0 || cfg_.num_train_timesteps > 10'000'000)
+        fail("num_train_timesteps out of range");
+    if (!std::isfinite(cfg_.sigma_data) || cfg_.sigma_data <= 0.0f)
+        fail("sigma_data must be finite and positive");
 }
 
 void SCM::set_timesteps(int num_inference_steps, float max_timesteps,
@@ -30,6 +32,9 @@ void SCM::set_timesteps(int num_inference_steps, float max_timesteps,
     if (num_inference_steps <= 0) fail("num_inference_steps must be positive");
     if (num_inference_steps > cfg_.num_train_timesteps) {
         fail("num_inference_steps exceeds num_train_timesteps");
+    }
+    if (!std::isfinite(max_timesteps) || !std::isfinite(intermediate_timesteps)) {
+        fail("max_timesteps/intermediate_timesteps must be finite");
     }
 
     const int N = num_inference_steps;

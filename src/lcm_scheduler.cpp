@@ -28,8 +28,11 @@ constexpr float kSigmaData = 0.5f;
 }  // namespace
 
 LCM::LCM(const LCMConfig& cfg) : cfg_(cfg) {
-    if (cfg_.num_train_timesteps <= 0) fail("num_train_timesteps must be positive");
-    if (cfg_.beta_start <= 0.0f || cfg_.beta_end <= 0.0f ||
+    if (cfg_.num_train_timesteps <= 0 || cfg_.num_train_timesteps > 10'000'000)
+        fail("num_train_timesteps out of range");
+    if (!std::isfinite(cfg_.beta_start) || !std::isfinite(cfg_.beta_end) ||
+        cfg_.beta_start <= 0.0f || cfg_.beta_end <= 0.0f ||
+        cfg_.beta_start >= 1.0f || cfg_.beta_end >= 1.0f ||
         cfg_.beta_end <= cfg_.beta_start) {
         fail("beta_start/beta_end invalid");
     }
@@ -39,7 +42,8 @@ LCM::LCM(const LCMConfig& cfg) : cfg_(cfg) {
     if (cfg_.original_inference_steps > cfg_.num_train_timesteps) {
         fail("original_inference_steps cannot exceed num_train_timesteps");
     }
-    if (cfg_.timestep_scaling <= 0.0f) fail("timestep_scaling must be positive");
+    if (!std::isfinite(cfg_.timestep_scaling) || cfg_.timestep_scaling <= 0.0f)
+        fail("timestep_scaling must be finite and positive");
 
     // scaled_linear betas: linspace(sqrt(b0), sqrt(b1), N)^2.
     const int N = cfg_.num_train_timesteps;
@@ -75,7 +79,7 @@ void LCM::set_timesteps(int num_inference_steps) {
     const int K = cfg_.original_inference_steps;
     timesteps_.resize(num_inference_steps);
     for (int i = 0; i < num_inference_steps; ++i) {
-        const int j = (i * K) / num_inference_steps;
+        const int j = static_cast<int>((static_cast<int64_t>(i) * K) / num_inference_steps);
         timesteps_[i] = (K - j) * k - 1;
     }
 }

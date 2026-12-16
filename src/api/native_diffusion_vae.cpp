@@ -73,25 +73,27 @@ Value vaeDecode(Value thisVal, std::span<const Value> args) {
     if (!w || !w->decoder) return ev::throwTypeError("VAE.decode: decoder not initialized");
     if (args.empty()) return ev::throwTypeError("VAE.decode(latent, opts?): latent required");
 
+    ev::Persistent arg0P(args[0]);
+    ev::Persistent arg1P(args.size() > 1 ? args[1] : ev::undefined());
     int H_lat = 64, W_lat = 64;
     // A typed array's bytes move at the next allocation, so every property
     // read happens first and the latent is copied out last.
-    auto readDims = [&](const Value& obj) {
-        propInt(obj, "width", W_lat);
-        propInt(obj, "height", H_lat);
+    auto readDims = [&](const ev::Persistent& obj) {
+        propInt(obj.get(), "width", W_lat);
+        propInt(obj.get(), "height", H_lat);
     };
-    const bool bare = ev::typedArrayInfo(args[0]).data != nullptr;
-    if (ev::isObject(args[0]) && !bare) readDims(args[0]);
-    if (args.size() > 1 && ev::isObject(args[1])) readDims(args[1]);
+    const bool bare = ev::typedArrayInfo(arg0P.get()).data != nullptr;
+    if (ev::isObject(arg0P.get()) && !bare) readDims(arg0P);
+    if (ev::isObject(arg1P.get())) readDims(arg1P);
 
     std::vector<float> lat;
     {
         const float* p = nullptr;
         size_t n = 0;
         if (bare) {
-            readFloat32Array(args[0], p, n);
-        } else if (ev::isObject(args[0])) {
-            readFloat32Array(ev::getProperty(args[0], "data"), p, n);
+            readFloat32Array(arg0P.get(), p, n);
+        } else if (ev::isObject(arg0P.get())) {
+            readFloat32Array(ev::getProperty(arg0P.get(), "data"), p, n);
         }
         if (p && n > 0) lat.assign(p, p + n);
     }

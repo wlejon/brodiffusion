@@ -228,8 +228,10 @@ Value krea2EncodeText(Value thisVal, std::span<const Value> args) {
     auto* w = unwrapPipeline(thisVal);
     if (!w || !w->pipeline) return ev::throwTypeError("Pipeline.krea2EncodeText: not a loaded Pipeline");
     if (w->busy.load(std::memory_order_acquire)) return ev::throwError(kPipelineBusy);
+    ev::Persistent a0(args.size() >= 1 ? args[0] : ev::undefined());
+    ev::Persistent a1(args.size() >= 2 ? args[1] : ev::undefined());
     brotensor::Tensor embeds, mask;
-    if (args.size() < 2 || !tensorFromJs(args[0], embeds) || !tensorFromJs(args[1], mask)) {
+    if (args.size() < 2 || !tensorFromJs(a0.get(), embeds) || !tensorFromJs(a1.get(), mask)) {
         return ev::throwTypeError("Pipeline.krea2EncodeText(embeds, mask): {rows,cols,data} tensors required");
     }
     {
@@ -291,12 +293,17 @@ Value krea2PrimeFromTaps(Value thisVal, std::span<const Value> args) {
     }
 
     ev::Persistent self(thisVal);
+    ev::Persistent a0(args.size() >= 1 ? args[0] : ev::undefined());
+    ev::Persistent a1(args.size() >= 2 ? args[1] : ev::undefined());
+    ev::Persistent a2(args.size() >= 3 ? args[2] : ev::undefined());
+    ev::Persistent a3(args.size() >= 4 ? args[3] : ev::undefined());
+    ev::Persistent a4(args.size() >= 5 ? args[4] : ev::undefined());
     brotensor::Tensor embeds, mask;
-    if (args.size() < 2 || !tensorFromJs(args[0], embeds) || !tensorFromJs(args[1], mask)) {
+    if (args.size() < 2 || !tensorFromJs(a0.get(), embeds) || !tensorFromJs(a1.get(), mask)) {
         return ev::throwTypeError("Pipeline.krea2PrimeFromTaps(embeds, mask, opts?, uncondEmbeds?, uncondMask?): "
                                   "{rows,cols,data} tensors required");
     }
-    auto opts = parseGenerateOptions(args.size() >= 3 ? args[2] : ev::undefined());
+    auto opts = parseGenerateOptions(a2.get());
     if (PathRefusal r = checkImagesAccess(opts)) return throwRefusal(r);
     auto cancelFlag = w->cancel_requested;
     cancelFlag->store(false, std::memory_order_relaxed);
@@ -306,8 +313,8 @@ Value krea2PrimeFromTaps(Value thisVal, std::span<const Value> args) {
 
     brotensor::Tensor uembeds, umask;
     bool haveUncond = false;
-    if (args.size() >= 5 && ev::isObject(args[3]) && ev::isObject(args[4])) {
-        if (!tensorFromJs(args[3], uembeds) || !tensorFromJs(args[4], umask)) {
+    if (ev::isObject(a3.get()) && ev::isObject(a4.get())) {
+        if (!tensorFromJs(a3.get(), uembeds) || !tensorFromJs(a4.get(), umask)) {
             return ev::throwTypeError(
                 "Pipeline.krea2PrimeFromTaps: uncondEmbeds/uncondMask must be {rows,cols,data}");
         }

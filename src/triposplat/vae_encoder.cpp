@@ -6,6 +6,7 @@
 #include "brotensor/tensor.h"
 
 #include <cmath>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -50,8 +51,9 @@ std::vector<float> read_f32_vec(const st::File& f, const std::string& key, int n
         fail(key + ": expected " + std::to_string(n) + " elements, got " +
              std::to_string(v->numel()));
     }
-    const float* p = reinterpret_cast<const float*>(v->data);
-    return std::vector<float>(p, p + n);
+    std::vector<float> out(static_cast<std::size_t>(n));
+    if (n > 0) std::memcpy(out.data(), v->data, static_cast<std::size_t>(n) * sizeof(float));
+    return out;
 }
 
 }  // namespace

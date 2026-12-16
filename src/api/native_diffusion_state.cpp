@@ -343,14 +343,15 @@ Value pipelineStepOnce(Value thisVal, std::span<const Value> args) {
     bool wantTrace = false;
     ev::Persistent bias;  // read across allocating calls below
     if (args.size() > 1) {
-        if (ev::isObject(args[1])) {
-            wantTrace = propBool(args[1], "trace");
-            bias.set(ev::getProperty(args[1], "attnBias"));
+        ev::Persistent arg1P(args[1]);
+        if (ev::isObject(arg1P.get())) {
+            wantTrace = propBool(arg1P.get(), "trace");
+            bias.set(ev::getProperty(arg1P.get(), "attnBias"));
             if (ev::isUndefined(bias.get()) || ev::isNull(bias.get())) {
-                bias.set(ev::getProperty(args[1], "logitBias"));
+                bias.set(ev::getProperty(arg1P.get(), "logitBias"));
             }
-        } else if (ev::isBool(args[1])) {
-            wantTrace = ev::toBool(args[1]);
+        } else if (ev::isBool(arg1P.get())) {
+            wantTrace = ev::toBool(arg1P.get());
             if (args.size() > 2) bias.set(args[2]);
         }
     }

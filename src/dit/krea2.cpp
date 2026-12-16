@@ -52,11 +52,17 @@ std::vector<float> view_to_fp32(const st::TensorView& v, int rows, int cols,
     if (v.dtype == st::Dtype::F32) {
         std::memcpy(out.data(), v.data, n * 4);
     } else if (v.dtype == st::Dtype::F16) {
-        const auto* b = reinterpret_cast<const std::uint16_t*>(v.data);
-        for (std::size_t i = 0; i < n; ++i) out[i] = bt::fp16_bits_to_fp32(b[i]);
+        for (std::size_t i = 0; i < n; ++i) {
+            std::uint16_t bits = 0;
+            std::memcpy(&bits, v.data + i * 2, 2);
+            out[i] = bt::fp16_bits_to_fp32(bits);
+        }
     } else if (v.dtype == st::Dtype::BF16) {
-        const auto* b = reinterpret_cast<const std::uint16_t*>(v.data);
-        for (std::size_t i = 0; i < n; ++i) out[i] = bt::bf16_bits_to_fp32(b[i]);
+        for (std::size_t i = 0; i < n; ++i) {
+            std::uint16_t bits = 0;
+            std::memcpy(&bits, v.data + i * 2, 2);
+            out[i] = bt::bf16_bits_to_fp32(bits);
+        }
     } else {
         fail(name + " ('" + v.name + "'): expected F16/F32/BF16");
     }
@@ -245,20 +251,22 @@ void Krea2Transformer2DModel::load_impl_(
         } else if (wv.dtype == st::Dtype::BF16) {
             // Row-parallel conversion: the 25 GB BF16 checkpoint makes this
             // loop a large share of quantized-load time when run serially.
-            const auto* src = reinterpret_cast<const std::uint16_t*>(wv.data);
             bt::detail::cpu::parallel_for(
                 static_cast<std::size_t>(out), [&](std::size_t r) {
                     const std::size_t base = r * static_cast<std::size_t>(in);
                     for (std::size_t i = base;
                          i < base + static_cast<std::size_t>(in); ++i) {
+                        std::uint16_t bits = 0;
+                        std::memcpy(&bits, wv.data + i * 2, 2);
                         w16[i] = bt::fp32_to_fp16_bits(
-                            bt::bf16_bits_to_fp32(src[i]));
+                            bt::bf16_bits_to_fp32(bits));
                     }
                 });
         } else if (wv.dtype == st::Dtype::F32) {
-            const auto* src = reinterpret_cast<const float*>(wv.data);
             for (std::size_t i = 0; i < n; ++i) {
-                w16[i] = bt::fp32_to_fp16_bits(src[i]);
+                float val = 0.0f;
+                std::memcpy(&val, wv.data + i * 4, 4);
+                w16[i] = bt::fp32_to_fp16_bits(val);
             }
         } else {
             fail(key + ".weight: expected F16/F32/BF16");

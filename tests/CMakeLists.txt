@@ -10,6 +10,7 @@ function(brodiffusion_add_test name)
 endfunction()
 
 brodiffusion_add_test(brodiffusion_test_smoke          test_smoke.cpp)
+brodiffusion_add_test(brodiffusion_test_adversarial    test_adversarial.cpp)
 brodiffusion_add_test(brodiffusion_test_vae            test_vae.cpp)
 brodiffusion_add_test(brodiffusion_test_vae_encoder    test_vae_encoder.cpp)
 brodiffusion_add_test(brodiffusion_test_image_io       test_image_io.cpp)

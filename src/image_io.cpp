@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -27,6 +28,9 @@ brotensor::Tensor load_image_as_latent_input(const std::string& path,
     if (dst_w % 8 != 0 || dst_h % 8 != 0) {
         throw std::runtime_error("load_image_as_latent_input: dst_w/dst_h must be multiples of 8");
     }
+    if (static_cast<int64_t>(dst_w) * dst_h > std::numeric_limits<int>::max() / 3) {
+        throw std::runtime_error("load_image_as_latent_input: dst dimensions overflow");
+    }
 
     broimage::Image img;
     std::string err;
@@ -36,6 +40,9 @@ brotensor::Tensor load_image_as_latent_input(const std::string& path,
     }
     if (img.width <= 0 || img.height <= 0) {
         throw std::runtime_error("load_image_as_latent_input: empty image '" + path + "'");
+    }
+    if (static_cast<int64_t>(img.width) * img.height > std::numeric_limits<int>::max() / 4) {
+        throw std::runtime_error("load_image_as_latent_input: source image dimensions overflow");
     }
 
     // 1. RGBA8 -> RGB8 (drop alpha). decode_file always emits 4 channels.
@@ -70,6 +77,9 @@ brotensor::Tensor load_mask_as_latent(const std::string& path,
     if (H_lat <= 0 || W_lat <= 0) {
         throw std::runtime_error("load_mask_as_latent: H_lat/W_lat must be positive");
     }
+    if (static_cast<int64_t>(H_lat) * W_lat > std::numeric_limits<int>::max()) {
+        throw std::runtime_error("load_mask_as_latent: latent dimensions overflow");
+    }
 
     broimage::Image img;
     std::string err;
@@ -79,6 +89,9 @@ brotensor::Tensor load_mask_as_latent(const std::string& path,
     }
     if (img.width <= 0 || img.height <= 0) {
         throw std::runtime_error("load_mask_as_latent: empty image '" + path + "'");
+    }
+    if (static_cast<int64_t>(img.width) * img.height > std::numeric_limits<int>::max() / 4) {
+        throw std::runtime_error("load_mask_as_latent: source image dimensions overflow");
     }
 
     const int src_w = img.width;
@@ -150,6 +163,14 @@ HostImage resize_rgba(const HostImage& src, int dst_w, int dst_h) {
     if (src.W <= 0 || src.H <= 0 || src.channels <= 0) {
         throw std::runtime_error("resize_rgba: source image is empty");
     }
+    const std::size_t need_src =
+        static_cast<std::size_t>(src.channels) * src.plane_stride();
+    if (src.planes.size() < need_src) {
+        throw std::runtime_error("resize_rgba: source planes buffer truncated");
+    }
+    if (static_cast<int64_t>(dst_w) * dst_h > std::numeric_limits<int>::max() / src.channels) {
+        throw std::runtime_error("resize_rgba: dst dimensions overflow");
+    }
     if (src.W == dst_w && src.H == dst_h) return src;
     HostImage out;
     out.channels = src.channels;
@@ -174,7 +195,13 @@ std::vector<float> composite_over_white(const HostImage& img) {
     if (img.channels != 3 && img.channels != 4) {
         throw std::runtime_error("composite_over_white: expected 3 or 4 channels");
     }
+    if (img.W <= 0 || img.H <= 0) {
+        throw std::runtime_error("composite_over_white: empty image");
+    }
     const std::size_t n = img.plane_stride();
+    if (img.planes.size() < static_cast<std::size_t>(img.channels) * n) {
+        throw std::runtime_error("composite_over_white: planes buffer truncated");
+    }
     std::vector<float> rgb(3 * n);
     if (img.channels == 3) {
         std::copy(img.planes.begin(), img.planes.begin() + 3 * n, rgb.begin());

@@ -12,6 +12,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -42,11 +43,13 @@ const st::TensorView& need(const st::File& f, const std::string& key) {
 std::vector<float> read_host_f32(const st::TensorView& v) {
     std::vector<float> out(static_cast<std::size_t>(v.numel()));
     if (v.dtype == st::Dtype::F32) {
-        const float* p = reinterpret_cast<const float*>(v.data);
-        out.assign(p, p + out.size());
+        if (!out.empty()) std::memcpy(out.data(), v.data, out.size() * sizeof(float));
     } else if (v.dtype == st::Dtype::F16) {
-        const uint16_t* p = reinterpret_cast<const uint16_t*>(v.data);
-        for (std::size_t i = 0; i < out.size(); ++i) out[i] = bt::fp16_bits_to_fp32(p[i]);
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            uint16_t bits = 0;
+            std::memcpy(&bits, v.data + i * 2, 2);
+            out[i] = bt::fp16_bits_to_fp32(bits);
+        }
     } else {
         fail("read_host_f32: unsupported dtype");
     }

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -48,18 +49,23 @@ std::vector<float> view_to_host(const st::TensorView& v, const std::string& key)
     const auto* raw = v.data;
     switch (v.dtype) {
     case st::Dtype::F32: {
-        const auto* src = reinterpret_cast<const float*>(raw);
-        for (std::size_t i = 0; i < n; ++i) out[i] = src[i];
+        if (n > 0) std::memcpy(out.data(), raw, n * sizeof(float));
         break;
     }
     case st::Dtype::F16: {
-        const auto* src = reinterpret_cast<const std::uint16_t*>(raw);
-        for (std::size_t i = 0; i < n; ++i) out[i] = bt::fp16_bits_to_fp32(src[i]);
+        for (std::size_t i = 0; i < n; ++i) {
+            std::uint16_t bits = 0;
+            std::memcpy(&bits, raw + i * 2, 2);
+            out[i] = bt::fp16_bits_to_fp32(bits);
+        }
         break;
     }
     case st::Dtype::BF16: {
-        const auto* src = reinterpret_cast<const std::uint16_t*>(raw);
-        for (std::size_t i = 0; i < n; ++i) out[i] = bt::bf16_bits_to_fp32(src[i]);
+        for (std::size_t i = 0; i < n; ++i) {
+            std::uint16_t bits = 0;
+            std::memcpy(&bits, raw + i * 2, 2);
+            out[i] = bt::bf16_bits_to_fp32(bits);
+        }
         break;
     }
     default:

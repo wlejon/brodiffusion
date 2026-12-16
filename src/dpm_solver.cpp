@@ -24,8 +24,11 @@ namespace {
 }  // namespace
 
 DPMSolverMultistep::DPMSolverMultistep(const DPMSolverConfig& cfg) : cfg_(cfg) {
-    if (cfg_.num_train_timesteps <= 0) fail("num_train_timesteps must be positive");
-    if (cfg_.beta_start <= 0.0f || cfg_.beta_end <= 0.0f ||
+    if (cfg_.num_train_timesteps <= 0 || cfg_.num_train_timesteps > 10'000'000)
+        fail("num_train_timesteps out of range");
+    if (!std::isfinite(cfg_.beta_start) || !std::isfinite(cfg_.beta_end) ||
+        cfg_.beta_start <= 0.0f || cfg_.beta_end <= 0.0f ||
+        cfg_.beta_start >= 1.0f || cfg_.beta_end >= 1.0f ||
         cfg_.beta_end <= cfg_.beta_start) {
         fail("beta_start/beta_end invalid");
     }
@@ -50,7 +53,7 @@ DPMSolverMultistep::DPMSolverMultistep(const DPMSolverConfig& cfg) : cfg_(cfg) {
 void DPMSolverMultistep::alpha_sigma_at(int t, float& alpha, float& sigma) const {
     const int N = cfg_.num_train_timesteps;
     const int tc = (t < 0) ? 0 : (t >= N ? N - 1 : t);
-    const float acp = alphas_cumprod_[tc];
+    const float acp = std::clamp(alphas_cumprod_[tc], 1e-12f, 1.0f - 1e-12f);
     alpha = std::sqrt(acp);
     sigma = std::sqrt(1.0f - acp);
 }
@@ -151,7 +154,11 @@ void DPMSolverMultistep::step(const bt::Tensor& model_output,
     // tail, and the warm-up counter). solver_order is 1 or 2.
     int order = std::min(cfg_.solver_order, lower_order_nums_ + 1);
     if (cfg_.lower_order_final) order = std::min(order, n_steps - i);
-    if (!have_prev_) order = 1;
+    if (!have_prev_ || i == 0 || sigma_t == 0.0f ||
+        timesteps_[i] == timesteps_[i - 1] ||
+        (i + 1 < n_steps && timesteps_[i] == timesteps_[i + 1])) {
+        order = 1;
+    }
 
     if (order == 1) {
         if (sigma_t == 0.0f) {

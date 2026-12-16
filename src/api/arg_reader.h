@@ -178,7 +178,7 @@ inline std::vector<std::string> objectKeys(Value obj) {
     if (r.thrown || !ev::isObject(r.value)) return out;
     ev::Persistent arr(r.value);
     const uint32_t n = arrayLength(arr.get());
-    out.reserve(n);
+    out.reserve(std::min<uint32_t>(n, 4096));
     for (uint32_t i = 0; i < n; ++i) out.push_back(ev::toUtf8(ev::getElement(arr.get(), i)));
     return out;
 }

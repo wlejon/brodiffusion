@@ -389,8 +389,10 @@ Value tripoGenerateImpl(Value thisVal, std::span<const Value> args, bool asTenso
     if (args.empty()) {
         return ev::throwTypeError("generate(image, opts): image required");
     }
-    if (ev::isString(args[0])) {
-        if (PathRefusal r = checkReadAccess({ev::toUtf8(args[0])})) return throwRefusal(r);
+    ev::Persistent arg0P(args[0]);
+    ev::Persistent optsP(args.size() > 1 ? args[1] : ev::undefined());
+    if (ev::isString(arg0P.get())) {
+        if (PathRefusal r = checkReadAccess({ev::toUtf8(arg0P.get())})) return throwRefusal(r);
     }
 
     w->cancel_requested.store(false, std::memory_order_relaxed);
@@ -408,14 +410,14 @@ Value tripoGenerateImpl(Value thisVal, std::span<const Value> args, bool asTenso
     // BiRefNet bg-removal runs whenever the matte model is loaded; opts can
     // turn it off per call (an already-masked input) without a reload.
     bool removeBackground = (w->rmbg != nullptr);
-    if (args.size() > 1 && ev::isObject(args[1])) {
-        Value rbv = ev::getProperty(args[1], "removeBackground");
+    if (ev::isObject(optsP.get())) {
+        Value rbv = ev::getProperty(optsP.get(), "removeBackground");
         if (!ev::isUndefined(rbv)) removeBackground = ev::toBool(rbv);
-        propInt(args[1], "seed", seed);
-        propInt(args[1], "steps", steps);
-        propInt(args[1], "numGaussians", numGaussians);
-        propNum(args[1], "guidanceScale", guidance);
-        propNum(args[1], "shift", shift);
+        propInt(optsP.get(), "seed", seed);
+        propInt(optsP.get(), "steps", steps);
+        propInt(optsP.get(), "numGaussians", numGaussians);
+        propNum(optsP.get(), "guidanceScale", guidance);
+        propNum(optsP.get(), "shift", shift);
     }
 
     TsProfiler prof;
@@ -423,7 +425,7 @@ Value tripoGenerateImpl(Value thisVal, std::span<const Value> args, bool asTenso
     std::vector<uint8_t> rgba;
     int iw = 0, ih = 0;
     std::string err;
-    if (!readImageInput(args[0], rgba, iw, ih, err)) {
+    if (!readImageInput(arg0P.get(), rgba, iw, ih, err)) {
         return ev::throwTypeError(std::string("triposplat: ") + err);
     }
     prof.stage("read image");
@@ -730,12 +732,10 @@ Value makeTriposplatNamespace() {
             return ev::throwTypeError("load({ dinov3, vae, flow, decoder }) requires an options object");
         }
 
-        // Each read is converted before the next: getProperty allocates, so a
-        // Value held across it is stale (embed.h GC contract). args[0] is a
-        // rooted slot.
+        ev::Persistent optsP(args[0]);
         enum class Kind { Absent, String, Other };
         auto readPath = [&](const char* key, std::string& out) -> Kind {
-            Value v = ev::getProperty(args[0], key);
+            Value v = ev::getProperty(optsP.get(), key);
             if (ev::isString(v)) {
                 out = resolveDiffusionPath(ev::toUtf8(v));
                 return Kind::String;
@@ -778,7 +778,7 @@ Value makeTriposplatNamespace() {
             // brotensor's default device: the registered GPU, else the CPU.
             brotensor::Device device = brotensor::default_device();
 
-            Value devVal = ev::getProperty(args[0], "device");
+            Value devVal = ev::getProperty(optsP.get(), "device");
             if (ev::isString(devVal)) {
                 std::string dev = ev::toUtf8(devVal);
                 if (dev == "cpu") device = brotensor::Device::CPU;
@@ -860,11 +860,12 @@ Value makeTriposplatNamespace() {
         if (args.size() < 2 || !ev::isString(args[1])) {
             return ev::throwTypeError("exportPLY(splats, path): splats object and path string required");
         }
+        ev::Persistent arg0P(args[0]);
+        std::string path = ev::toUtf8(args[1]);
         brodiffusion::triposplat::GaussianSplats splats;
-        if (!parseSplatsFromValue(args[0], splats)) {
+        if (!parseSplatsFromValue(arg0P.get(), splats)) {
             return ev::throwTypeError("exportPLY: invalid splats object");
         }
-        std::string path = ev::toUtf8(args[1]);
         if (PathRefusal r = checkWriteAccess(path)) return throwRefusal(r);
         if (!saveSplatPLY(splats, path)) {
             return ev::throwError("exportPLY: failed to write PLY to " + path);
@@ -876,11 +877,12 @@ Value makeTriposplatNamespace() {
         if (args.size() < 2 || !ev::isString(args[1])) {
             return ev::throwTypeError("exportSplat(splats, path): splats object and path string required");
         }
+        ev::Persistent arg0P(args[0]);
+        std::string path = ev::toUtf8(args[1]);
         brodiffusion::triposplat::GaussianSplats splats;
-        if (!parseSplatsFromValue(args[0], splats)) {
+        if (!parseSplatsFromValue(arg0P.get(), splats)) {
             return ev::throwTypeError("exportSplat: invalid splats object");
         }
-        std::string path = ev::toUtf8(args[1]);
         if (PathRefusal r = checkWriteAccess(path)) return throwRefusal(r);
         if (!saveSplatBinary(splats, path)) {
             return ev::throwError("exportSplat: failed to write .splat to " + path);

@@ -565,9 +565,10 @@ std::vector<Triple> enumerate(const st::File& f) {
                      std::to_string(av.numel()) + ")");
             }
             if (av.dtype == st::Dtype::F32) {
-                alpha = *reinterpret_cast<const float*>(av.data);
+                std::memcpy(&alpha, av.data, sizeof(float));
             } else if (av.dtype == st::Dtype::F16) {
-                uint16_t bits = *reinterpret_cast<const uint16_t*>(av.data);
+                uint16_t bits = 0;
+                std::memcpy(&bits, av.data, sizeof(uint16_t));
                 alpha = brotensor::fp16_bits_to_fp32(bits);
             } else {
                 fail("alpha tensor '" + e.alpha_key + "' has unsupported dtype " +

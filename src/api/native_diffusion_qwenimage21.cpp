@@ -605,15 +605,13 @@ Value qi21PrimeEdit(Value thisVal, std::span<const Value> args) {
             "string required");
     }
     ev::Persistent self(thisVal);
+    ev::Persistent imgArg(args.size() >= 2 ? args[1] : ev::undefined());
+    ev::Persistent optsRoot(args.size() >= 3 ? args[2] : ev::undefined());
     std::string prompt = ev::toUtf8(args[0]);
 
-    // The options object carries everything else; the `images` argument wins
-    // over any conditionImages inside it. Rooted: it is read again after
-    // parseGenerateOptions and readConditionImages have allocated.
-    ev::Persistent optsRoot(args.size() >= 3 ? args[2] : ev::undefined());
     auto opts = parseGenerateOptions(optsRoot.get());
-    if (args.size() >= 2 && !ev::isUndefined(args[1]) && !ev::isNull(args[1])) {
-        auto images = readConditionImages(args[1]);
+    if (!ev::isUndefined(imgArg.get()) && !ev::isNull(imgArg.get())) {
+        auto images = readConditionImages(imgArg.get());
         if (!images.empty()) opts.condition_images = std::move(images);
         // Condition images with no explicit canvas mean "derive it from the
         // last image's aspect" — the same rule generate() follows.
@@ -661,31 +659,34 @@ Value qi21PrimeFromText(Value thisVal, std::span<const Value> args) {
     }
 
     ev::Persistent self(thisVal);
+    ev::Persistent a0(args.size() >= 1 ? args[0] : ev::undefined());
+    ev::Persistent a1(args.size() >= 2 ? args[1] : ev::undefined());
+    ev::Persistent a2(args.size() >= 3 ? args[2] : ev::undefined());
+    ev::Persistent a3(args.size() >= 4 ? args[3] : ev::undefined());
+    ev::Persistent a4(args.size() >= 5 ? args[4] : ev::undefined());
     brotensor::Tensor embeds, mask;
-    if (args.empty() || !tensorFromJs(args[0], embeds)) {
+    if (args.empty() || !tensorFromJs(a0.get(), embeds)) {
         return ev::throwTypeError(
             "Pipeline.qwenImage21PrimeFromText(embeds, mask, opts?, "
             "uncondEmbeds?, uncondMask?): embeds must be {rows,cols,data}");
     }
-    if (args.size() >= 2 && ev::isObject(args[1]) &&
-        !tensorFromJs(args[1], mask)) {
+    if (ev::isObject(a1.get()) && !tensorFromJs(a1.get(), mask)) {
         return ev::throwTypeError(
             "Pipeline.qwenImage21PrimeFromText: mask must be {rows,cols,data} "
             "or null");
     }
-    auto opts = parseGenerateOptions(args.size() >= 3 ? args[2] : ev::undefined());
+    auto opts = parseGenerateOptions(a2.get());
     if (PathRefusal r = checkImagesAccess(opts)) return throwRefusal(r);
 
     brotensor::Tensor uembeds, umask;
     bool haveUncond = false;
-    if (args.size() >= 4 && ev::isObject(args[3])) {
-        if (!tensorFromJs(args[3], uembeds)) {
+    if (ev::isObject(a3.get())) {
+        if (!tensorFromJs(a3.get(), uembeds)) {
             return ev::throwTypeError(
                 "Pipeline.qwenImage21PrimeFromText: uncondEmbeds must be "
                 "{rows,cols,data}");
         }
-        if (args.size() >= 5 && ev::isObject(args[4]) &&
-            !tensorFromJs(args[4], umask)) {
+        if (ev::isObject(a4.get()) && !tensorFromJs(a4.get(), umask)) {
             return ev::throwTypeError(
                 "Pipeline.qwenImage21PrimeFromText: uncondMask must be "
                 "{rows,cols,data} or null");
