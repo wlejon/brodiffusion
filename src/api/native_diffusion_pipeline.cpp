@@ -175,10 +175,12 @@ void shutdownDiffusionAsync() {
 
 struct DiffusionJobHandle {
     std::shared_ptr<DiffusionWork> work;
-    std::shared_ptr<std::atomic<bool>> cancelFlag;
+    // Only this job's own flag: the pipeline-wide cancel_requested is re-armed
+    // by every dispatch on the pipeline, so a handle setting it would abort
+    // whatever job runs on the pipeline next (job1.cancel() after job1 was
+    // done cancelled job2). Pipeline.cancel() is the way to stop "whatever runs".
     void cancel() noexcept {
-        if (work) work->cancel.store(true, std::memory_order_release);
-        if (cancelFlag) cancelFlag->store(true, std::memory_order_relaxed);
+        if (work && !done()) work->cancel.store(true, std::memory_order_release);
     }
     bool done() const noexcept { return work && work->finished.load(std::memory_order_acquire); }
     void wait() {
@@ -244,7 +246,6 @@ static Value dispatchGenerateAsync(const ev::Persistent& self, PipelineWrapper* 
 
     auto handle = std::make_unique<DiffusionJobHandle>();
     handle->work = std::move(work);
-    handle->cancelFlag = std::move(cancelFlag);
     return g_diffusionJobClass.createInstance(std::move(handle));
 }
 
