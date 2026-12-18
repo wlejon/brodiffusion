@@ -333,6 +333,9 @@ struct Qi21PrefixSlot {
 // One entry in the Qwen-Image 2.1 LRU prompt memo.
 struct Qi21PromptMemo {
     std::string prompt;
+    // What the prompt was encoded together with: a digest of its condition
+    // images as the vision tower was given them, or 0 for text alone.
+    std::uint64_t images = 0;
     qwenimage21::TextConditioning cond;
 };
 

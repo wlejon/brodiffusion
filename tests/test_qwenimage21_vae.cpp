@@ -261,6 +261,36 @@ float cosine(const std::vector<float>& a, const std::vector<float>& b) {
     return static_cast<float>(dot / (std::sqrt(na) * std::sqrt(nb) + 1e-20));
 }
 
+// A decode in bands is the whole decode's image: the same latent both ways,
+// at every band height that still has rows of its own between its margins.
+void check_bands(vq::Decoder& dec, int H_lat, int W_lat, float tolerance) {
+    const int z = dec.config().z_dim;
+    std::vector<float> latent_h(static_cast<std::size_t>(z) * H_lat * W_lat);
+    for (std::size_t i = 0; i < latent_h.size(); ++i) {
+        latent_h[i] = (static_cast<float>((i * 7919) % 101) - 50.0f) * 0.02f;
+    }
+    bt::Tensor latent = bdtest::bd_upload(latent_h, 1, z * H_lat * W_lat);
+    bt::Tensor out;
+    dec.set_band_rows(1 << 20);
+    dec.decode(latent, H_lat, W_lat, out);
+    bt::sync_all();
+    const std::vector<float> whole = download_any(out);
+    for (int rows : {33, 40, 57}) {
+        dec.set_band_rows(rows);
+        dec.decode(latent, H_lat, W_lat, out);
+        bt::sync_all();
+        const std::vector<float> banded = download_any(out);
+        CHECK(banded.size() == whole.size());
+        float worst = 0.0f;
+        for (std::size_t i = 0; i < whole.size() && i < banded.size(); ++i) {
+            worst = std::max(worst, std::fabs(whole[i] - banded[i]));
+        }
+        std::printf("qwenimage21_vae: bands of %d rows differ by %g at most\n", rows, worst);
+        CHECK(worst <= tolerance);
+    }
+    dec.set_band_rows(0);
+}
+
 }  // namespace
 
 // ─── Part 1: synthetic-weights smoke test ──────────────────────────────────
@@ -316,6 +346,8 @@ static void test_synthetic() {
         bt::sync_all();
         std::vector<float> vals2 = download_any(out);
         CHECK(vals1 == vals2);
+
+        check_bands(dec, /*H_lat=*/24, W_lat, /*tolerance=*/1e-4f);
     }
 
     {
@@ -449,6 +481,10 @@ static void test_real_weights() {
         std::printf("qwenimage21_vae: round-trip channel %d cosine %.4f\n", c, cs);
         CHECK(cs > 0.95f);
     }
+
+    // (Not bit for bit: a convolution's kernel may take another path at
+    // another height. Under one step of an 8-bit image's 2/255.)
+    check_bands(dec, /*H_lat=*/24, /*W_lat=*/10, /*tolerance=*/0.0078f);
 }
 
 int main() {

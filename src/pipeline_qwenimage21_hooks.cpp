@@ -477,6 +477,9 @@ std::vector<float> Pipeline::qi21_decode(const bt::Tensor& latent, int h_lat,
     } else {
         host = img.to(bt::Device::CPU).to_host_vector();
     }
+    // As decode() does: the decoder's freed buffers back to the driver.
+    img = bt::Tensor{};
+    bt::device_mem_trim(bt::default_device());
     // Planar NCHW, so dropping the alpha plane is a truncation — the same
     // rule decode() applies to a generation.
     const std::size_t rgb = static_cast<std::size_t>(3) * plane;

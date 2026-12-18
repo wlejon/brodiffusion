@@ -15,6 +15,8 @@
 
 #include "brodiffusion/pipeline_types.h"
 
+namespace brolm::qwen3vl { struct ImageInput; }   // brolm/qwen3vl_vl.h
+
 namespace brodiffusion::pipeline {
 
 // LoadCancelled (thrown by from_model_dir when ModelDirOptions::should_cancel
@@ -627,9 +629,12 @@ public:
     //
     // Filled by qi21_encode_prompt() and by every prime()/generate() that
     // encoded — including the negative prompt, so a CFG generation replays
-    // whole. Bounded and least-recently-used: the rows are ~n*4096 floats
-    // each, which is a few MB, so the memo is cheap but not free.
-    static constexpr std::size_t kQi21PromptMemo = 8;
+    // whole. A prompt encoded with condition images is remembered with them
+    // (by what is in them), and primes only with the same ones at the same
+    // output_resolution. Bounded and least-recently-used: the rows are
+    // ~n*4096 half floats each, a few MB (an image adds some 8), so the memo
+    // is cheap but not free.
+    static constexpr std::size_t kQi21PromptMemo = 16;
     std::vector<std::string> qi21_memoized_prompts() const;
     void qi21_clear_prompt_memo();
 
@@ -876,19 +881,25 @@ private:
     using Qi21PrefixSlot = pipeline::Qi21PrefixSlot;
     std::array<Qi21PrefixSlot, kQi21PrefixSlots> qi21_prefix_slots_;
 
-    // The prompt memo, most recently encoded FIRST. A plain vector: K is 8,
+    // The prompt memo, most recently encoded FIRST. A plain vector: K is 16,
     // so a linear scan is faster than any map and the eviction order is the
     // vector's own.
     using Qi21PromptMemo = pipeline::Qi21PromptMemo;
     std::vector<Qi21PromptMemo> qi21_prompt_memo_;
     // Remember `prompt`'s rows, evicting the least recently used. A re-encode
     // of a memoized prompt moves it to the front.
-    void qi21_memo_put_(const std::string& prompt, const qwenimage21::TextConditioning& tc);
+    void qi21_memo_put_(const std::string& prompt, std::uint64_t images,
+                        const qwenimage21::TextConditioning& tc);
     // The memoized rows for `prompt`, or nullptr. Moves the hit to the front.
-    const qwenimage21::TextConditioning* qi21_memo_get_(const std::string& prompt);
+    const qwenimage21::TextConditioning* qi21_memo_get_(const std::string& prompt,
+                                                        std::uint64_t images);
     // Encode `prompt`, or serve it from the memo when the backbone has been
     // released. Throws an error NAMING the prompt when neither is possible.
     qwenimage21::TextConditioning qi21_encode_or_memo_(const std::string& prompt);
+    // The same for a prompt encoded together with condition images.
+    qwenimage21::TextConditioning qi21_encode_images_or_memo_(
+        const std::string& prompt,
+        const std::vector<::brolm::qwen3vl::ImageInput>& inputs);
 
     // Rebuild `prepared`'s positive text rows as txt_in(primed embeds + the
     // injection `delta` carries), dropping the prefix KV cache. An inactive

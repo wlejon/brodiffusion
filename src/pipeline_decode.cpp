@@ -98,6 +98,14 @@ std::vector<float> Pipeline::decode(const PipelineState& state) {
     } else {
         out = decoded_.to_host_vector();
     }
+    if (model_class_ == ModelClass::QwenImage21) {
+        // The decoder has freed its working buffers; give their memory back to
+        // the driver as well. Kept in the allocator's cache, a few GiB of it
+        // stood beside the denoiser until the card was full, and Windows then
+        // moved weights to shared memory: each later generation ran slower.
+        decoded_ = bt::Tensor{};
+        bt::device_mem_trim(bt::default_device());
+    }
 
     // Qwen-Image 2.1's autoencoder is RGBA: it reconstructs four planes and
     // the pipeline's contract is three. The layout is planar NCHW, so the RGB

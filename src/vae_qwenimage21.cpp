@@ -8,7 +8,9 @@
 #include "brotensor/ops.h"
 #include "brotensor/tensor.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -27,6 +29,12 @@ namespace {
 
 // F.normalize's default eps — see vae_qwenimage.h.
 constexpr float kRmsEps = 1e-12f;
+
+// The most pixels one band of a decode puts out, its margins with it. A band's
+// working buffers are in proportion: whole, a 1216x864 decode needs some
+// 7.5 GiB beside its weights, which a 24 GB card with the denoiser on it does
+// not have to spare.
+constexpr int kBandPixels = 384 * 1024;
 
 [[noreturn]] void fail(const char* who, const std::string& msg) {
     throw std::runtime_error(std::string("vae_qwenimage21::") + who + ": " + msg);
@@ -154,9 +162,15 @@ std::vector<float> download_f32(const bt::Tensor& t) {
 // Parity debugging: when BRODIFFUSION_VAE_DUMP names a directory, every
 // stage boundary of encode()/decode() is written there as raw FP32
 // (<dir>/qi21_<enc|dec>_<name>.f32) for layer-by-layer reference diffing.
-void maybe_dump(const char* name, const bt::Tensor& t) {
+// (A decode so dumped runs whole, not in bands, as the reference does.)
+bool dumping() {
     const char* dir = std::getenv("BRODIFFUSION_VAE_DUMP");
-    if (!dir || !dir[0]) return;
+    return dir && dir[0];
+}
+
+void maybe_dump(const char* name, const bt::Tensor& t) {
+    if (!dumping()) return;
+    const char* dir = std::getenv("BRODIFFUSION_VAE_DUMP");
     std::vector<float> v = download_f32(t);
     const std::string path = std::string(dir) + "/qi21_" + name + ".f32";
     std::FILE* f = std::fopen(path.c_str(), "wb");
@@ -417,31 +431,98 @@ void Decoder::decode(const bt::Tensor& latent, int H_lat, int W_lat, bt::Tensor&
     apply_resnet_(mid_res1_, H_lat, W_lat, x_);
     maybe_dump("dec_mid_block", x_);
 
+    // The first blocks run whole: their maps are small, and a band's margin
+    // would be most of it there. From `split` on, in bands.
+    const std::size_t split = up_blocks_.size() > 2 ? 2 : 0;
     int H = H_lat, W = W_lat;
-    int ub_idx = 0;
-    for (auto& ub : up_blocks_) {
-        if (ub.has_upsampler) {
-            // Residual up-block: main = upsample(resnets(x)); out = main +
-            // DupUp3D(x). Keep x for the shortcut.
-            x_copy_ = x_.clone();
-        }
-        for (auto& r : ub.resnets) apply_resnet_(r, H, W, x_);
-        if (ub.has_upsampler) {
-            apply_upsample_(ub, H, W, x_);
-            apply_dup_shortcut_(ub, H, W, x_copy_, short_);
-            bt::add_inplace(x_, short_);
-            H *= 2;
-            W *= 2;
-        }
-        maybe_dump(("dec_up" + std::to_string(ub_idx++)).c_str(), x_);
-    }
+    for (std::size_t i = 0; i < split; ++i) apply_up_block_(i, H, W, x_);
 
+    const int margin = tail_margin_(split);
+    int scale = 1;   // rows out per row in, over the tail
+    for (std::size_t i = split; i < up_blocks_.size(); ++i) {
+        if (up_blocks_[i].has_upsampler) scale *= 2;
+    }
+    int window = band_rows_;
+    if (window == 0) {
+        window = std::max(3 * margin, kBandPixels / (W * scale * scale));
+    }
+    if (window <= 2 * margin || window >= H || dumping()) {
+        decode_tail_(split, H, W, x_, out);
+    } else {
+        // Every band is the same height, so one set of compiled kernels and
+        // one set of buffers does them all; the last is moved back to end at
+        // the bottom edge.
+        const int C = x_.cols / (H * W);
+        const int out_C = cfg_.out_channels;
+        const int out_W = W * scale, out_H = H * scale;
+        const bt::Tensor whole = std::move(x_);
+        x_ = bt::Tensor{};
+        detail::resize_like(out, 1, out_C * out_H * out_W, whole.dtype, whole.device);
+        bt::Tensor band, part;
+        for (int done = 0; done < H;) {
+            const int top = std::min(std::max(0, done - margin), H - window);
+            const int end = top + window == H ? H : top + window - margin;
+            detail::resize_like(band, 1, C * window * W, whole.dtype, whole.device);
+            bt::copy_d2d_strided(whole, top * W, H * W, band, 0, window * W, window * W, C);
+            decode_tail_(split, window, W, band, part);
+            bt::copy_d2d_strided(part, (done - top) * scale * out_W, window * scale * out_W,
+                                 out, done * scale * out_W, out_H * out_W,
+                                 (end - done) * scale * out_W, out_C);
+            done = end;
+        }
+    }
+    bt::clamp(out, -1.0f, 1.0f);
+
+    // Nothing of a decode is wanted by the next one but its buffers' size,
+    // and together they are larger than the weights: let go, so that they are
+    // the denoiser's to use between two decodes.
+    for (bt::Tensor* t : {&x_, &y_, &h_, &n1_, &n2_, &seq_, &seq2_, &up_t_,
+                          &x_copy_, &short_, &gather_}) {
+        *t = bt::Tensor{};
+    }
+}
+
+void Decoder::apply_up_block_(std::size_t index, int& H, int& W, bt::Tensor& x) {
+    UpBlock& ub = up_blocks_[index];
+    if (ub.has_upsampler) {
+        // Residual up-block: main = upsample(resnets(x)); out = main +
+        // DupUp3D(x). Keep x for the shortcut.
+        x_copy_ = x.clone();
+    }
+    for (auto& r : ub.resnets) apply_resnet_(r, H, W, x);
+    if (ub.has_upsampler) {
+        apply_upsample_(ub, H, W, x);
+        apply_dup_shortcut_(ub, H, W, x_copy_, short_);
+        bt::add_inplace(x, short_);
+        H *= 2;
+        W *= 2;
+    }
+    maybe_dump(("dec_up" + std::to_string(index)).c_str(), x);
+}
+
+void Decoder::decode_tail_(std::size_t first, int H, int W, bt::Tensor& x, bt::Tensor& out) {
+    for (std::size_t i = first; i < up_blocks_.size(); ++i) apply_up_block_(i, H, W, x);
     const int firstC = norm_out_g_.rows;
-    apply_rmsnorm_silu_(jit_norm_out_, norm_out_g_, firstC, H, W, x_, y_);
+    apply_rmsnorm_silu_(jit_norm_out_, norm_out_g_, firstC, H, W, x, y_);
     bt::conv2d_forward(y_, conv_out_W_, &conv_out_b_, 1, firstC, H, W,
                        cfg_.out_channels, 3, 3, 1, 1, 1, 1, 1, 1, out);
     maybe_dump("dec_conv_out", out);
-    bt::clamp(out, -1.0f, 1.0f);
+}
+
+int Decoder::tail_margin_(std::size_t first) const {
+    // Each 3x3 convolution reaches one row further at its own resolution:
+    // two a resnet, one an upsampler (after its doubling), one at the end.
+    // Everything else there works on one pixel, or doubles one.
+    double rows = 0.0, scale = 1.0;
+    for (std::size_t i = first; i < up_blocks_.size(); ++i) {
+        rows += 2.0 * static_cast<double>(up_blocks_[i].resnets.size()) / scale;
+        if (up_blocks_[i].has_upsampler) {
+            scale *= 2.0;
+            rows += 1.0 / scale;
+        }
+    }
+    rows += 1.0 / scale;
+    return static_cast<int>(std::ceil(rows)) + 1;
 }
 
 // ═══════════════════════════════════════════════════════════════════════

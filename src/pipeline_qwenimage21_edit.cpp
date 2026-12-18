@@ -35,6 +35,8 @@
 #include "brotensor/tensor.h"
 
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -229,7 +231,62 @@ std::vector<dit::QwenImage21Segment> segments_from(
     return segs;
 }
 
+// What the vision tower was given, as one number: never 0, which is the memo's
+// word for a prompt without images. (FNV-1a over 64-bit words, a few ms for a
+// 1024x1024 image.)
+std::uint64_t digest(const std::vector<q3::ImageInput>& inputs) {
+    std::uint64_t h = 14695981039346656037ull;
+    const auto mix = [&h](std::uint64_t v) {
+        h = (h ^ v) * 1099511628211ull;
+        h ^= h >> 32;
+    };
+    for (const q3::ImageInput& in : inputs) {
+        mix((static_cast<std::uint64_t>(in.H) << 32) |
+            static_cast<std::uint64_t>(in.W));
+        const std::size_t n = static_cast<std::size_t>(3) *
+                              static_cast<std::size_t>(in.H) *
+                              static_cast<std::size_t>(in.W);
+        std::size_t i = 0;
+        for (; i + 2 <= n; i += 2) {
+            std::uint64_t word = 0;
+            std::memcpy(&word, in.pixels + i, sizeof word);
+            mix(word);
+        }
+        if (i < n) {
+            std::uint32_t last = 0;
+            std::memcpy(&last, in.pixels + i, sizeof last);
+            mix(last);
+        }
+    }
+    return h == 0 ? 1 : h;
+}
+
 }  // namespace
+
+qi::TextConditioning Pipeline::qi21_encode_images_or_memo_(
+    const std::string& prompt, const std::vector<q3::ImageInput>& inputs) {
+    const std::uint64_t images = digest(inputs);
+    if (!qwen3vl_model_ || !qwen3vl_tokenizer_) {
+        const qi::TextConditioning* hit = qi21_memo_get_(prompt, images);
+        if (hit != nullptr) return *hit;
+        fail("the Qwen3-VL text encoder has been released and the prompt \"" +
+             prompt + "\" with these condition images is not in the prompt "
+             "memo (the last " + std::to_string(kQi21PromptMemo) +
+             " encoded). Encode it with them, at the same output_resolution, "
+             "before releasing the encoder, or reload the encoder with "
+             "qi21_reload_text_encoder().");
+    }
+    if (!qwen3vl_vision_) {
+        fail("condition images were supplied but this checkpoint's "
+             "text_encoder carries no vision tower, so they cannot reach the "
+             "prompt stream");
+    }
+    qi::TextConditioning tc = qi::encode_prompt_with_images(
+        *qwen3vl_tokenizer_, *qwen3vl_model_, *qwen3vl_vision_, qwen3vl_pp_,
+        prompt, inputs);
+    qi21_memo_put_(prompt, images, tc);
+    return tc;
+}
 
 void Pipeline::qi21_resolve_size(const GenerateOptions& opts, int& width,
                                  int& height) {
@@ -268,15 +325,6 @@ qi::TextConditioning Pipeline::qi21_encode_prompt_images(
         fail("qi21_encode_prompt_images: no condition images — use "
              "qi21_encode_prompt() for text only");
     }
-    if (!qwen3vl_model_ || !qwen3vl_tokenizer_) {
-        fail("qi21_encode_prompt_images: the Qwen3-VL text encoder is not "
-             "resident (it was released — reload it first)");
-    }
-    if (!qwen3vl_vision_) {
-        fail("qi21_encode_prompt_images: this checkpoint's text_encoder "
-             "carries no vision tower, so a condition image cannot reach the "
-             "prompt stream");
-    }
     if (output_resolution <= 0) {
         fail("qi21_encode_prompt_images: output_resolution must be positive");
     }
@@ -294,21 +342,11 @@ qi::TextConditioning Pipeline::qi21_encode_prompt_images(
         inputs[i].H = prepared[i].H;
         inputs[i].W = prepared[i].W;
     }
-    return qi::encode_prompt_with_images(*qwen3vl_tokenizer_, *qwen3vl_model_,
-                                         *qwen3vl_vision_, qwen3vl_pp_,
-                                         std::string(prompt), inputs);
+    return qi21_encode_images_or_memo_(std::string(prompt), inputs);
 }
 
 void Pipeline::qi21_prime_edit_(std::string_view prompt,
                                 const GenerateOptions& opts, bool do_cfg) {
-    if (!qwen3vl_vision_) {
-        fail("prime: condition_images were supplied but this checkpoint's "
-             "text_encoder carries no vision tower");
-    }
-    if (!qwen3vl_model_ || !qwen3vl_tokenizer_) {
-        fail("prime: condition_images require the Qwen3-VL text encoder to be "
-             "resident — it was released; reload it first");
-    }
     if (qi21_text_override_ || qi21_uncond_text_override_) {
         fail("prime: qi21_prime_from_text() rows and condition_images cannot "
              "both drive one generation — caller-supplied rows already fix "
@@ -335,10 +373,10 @@ void Pipeline::qi21_prime_edit_(std::string_view prompt,
 
     // 2. Prompt + images through the vision-language encoder, once per CFG
     //    branch. The images are the same both times; only the prompt differs,
-    //    so only the text runs' lengths change.
-    qi::TextConditioning pos = qi::encode_prompt_with_images(
-        *qwen3vl_tokenizer_, *qwen3vl_model_, *qwen3vl_vision_, qwen3vl_pp_,
-        std::string(prompt), inputs);
+    //    so only the text runs' lengths change. With the encoder released,
+    //    from the memo.
+    qi::TextConditioning pos =
+        qi21_encode_images_or_memo_(std::string(prompt), inputs);
     // No mask: nothing is padded at batch 1, and the encoder's all-ones mask
     // is indexed by the FULL row run — it would no longer line up with the
     // text-only rows that reach the denoiser.
@@ -349,9 +387,7 @@ void Pipeline::qi21_prime_edit_(std::string_view prompt,
 
     qi::TextConditioning neg;
     if (do_cfg) {
-        neg = qi::encode_prompt_with_images(
-            *qwen3vl_tokenizer_, *qwen3vl_model_, *qwen3vl_vision_,
-            qwen3vl_pp_, std::string(opts.negative_prompt), inputs);
+        neg = qi21_encode_images_or_memo_(std::string(opts.negative_prompt), inputs);
         conditioning_.uncond_embeddings      = strip_image_rows(neg);
         conditioning_.uncond_embeddings_mask = bt::Tensor{};
         conditioning_.has_uncond = true;

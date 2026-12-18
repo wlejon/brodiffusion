@@ -122,9 +122,20 @@ public:
     //         denormalisation is applied internally).
     // out:    (1, out_channels * S*H_lat * S*W_lat), S = spatial_scale(),
     //         clamped to [-1, 1]. Caller syncs before reading.
+    //
+    // A large image is decoded in horizontal bands: past the mid-block's
+    // attention every layer is local, so its last up-blocks, which hold
+    // nearly all of a decode's memory, run over one band of rows at a time,
+    // each with the rows about it that its convolutions reach. The image is
+    // the whole decode's. The working buffers are freed on return.
     void decode(const brotensor::Tensor& latent,
                 int H_lat, int W_lat,
                 brotensor::Tensor& out);
+
+    // How many rows a band has, margins included, at the resolution the
+    // banded blocks begin at (4 rows a latent row). 0: chosen by the image's
+    // width. At or over the image's height: no bands.
+    void set_band_rows(int rows) { band_rows_ = rows; }
 
     const Config& config() const { return cfg_; }
 
@@ -170,9 +181,17 @@ private:
     // DupUp3D(x_copy) at (H,W) -> (2H,2W) into `out`.
     void apply_dup_shortcut_(const UpBlock& u, int H, int W,
                              const brotensor::Tensor& x_copy, brotensor::Tensor& out);
+    // Up-block `index` over x at (H,W), which become its output's.
+    void apply_up_block_(std::size_t index, int& H, int& W, brotensor::Tensor& x);
+    // Up-blocks `first` on and the output head: x (consumed) -> image, unclamped.
+    void decode_tail_(std::size_t first, int H, int W, brotensor::Tensor& x,
+                      brotensor::Tensor& out);
+    // How many rows of its input, each way, a row of decode_tail_'s output depends on.
+    int tail_margin_(std::size_t first) const;
 
     Config cfg_;
     brotensor::Dtype arith_dtype_ = brotensor::Dtype::FP32;
+    int band_rows_ = 0;
 
     brotensor::Tensor post_quant_W_, post_quant_b_;
     brotensor::Tensor conv_in_W_, conv_in_b_;

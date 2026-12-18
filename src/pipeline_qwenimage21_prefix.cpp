@@ -349,10 +349,11 @@ bool Pipeline::qi21_apply_control_step(PipelineState& state, int step) {
 
 // ── the prompt memo ────────────────────────────────────────────────────────
 
-void Pipeline::qi21_memo_put_(const std::string& prompt,
+void Pipeline::qi21_memo_put_(const std::string& prompt, std::uint64_t images,
                               const qwenimage21::TextConditioning& tc) {
     for (std::size_t i = 0; i < qi21_prompt_memo_.size(); ++i) {
-        if (qi21_prompt_memo_[i].prompt == prompt) {
+        if (qi21_prompt_memo_[i].images == images &&
+            qi21_prompt_memo_[i].prompt == prompt) {
             qi21_prompt_memo_.erase(qi21_prompt_memo_.begin() +
                                     static_cast<std::ptrdiff_t>(i));
             break;
@@ -360,7 +361,8 @@ void Pipeline::qi21_memo_put_(const std::string& prompt,
     }
     Qi21PromptMemo e;
     e.prompt = prompt;
-    e.cond = tc;   // deep copy: the caller is free to edit its own rows
+    e.images = images;
+    e.cond = tc;  // deep copy: the caller is free to edit its own rows
     qi21_prompt_memo_.insert(qi21_prompt_memo_.begin(), std::move(e));
     while (qi21_prompt_memo_.size() > kQi21PromptMemo) {
         qi21_prompt_memo_.pop_back();
@@ -368,9 +370,10 @@ void Pipeline::qi21_memo_put_(const std::string& prompt,
 }
 
 const qwenimage21::TextConditioning* Pipeline::qi21_memo_get_(
-    const std::string& prompt) {
+    const std::string& prompt, std::uint64_t images) {
     for (std::size_t i = 0; i < qi21_prompt_memo_.size(); ++i) {
-        if (qi21_prompt_memo_[i].prompt != prompt) continue;
+        if (qi21_prompt_memo_[i].images != images ||
+            qi21_prompt_memo_[i].prompt != prompt) continue;
         if (i != 0) {   // most recently used to the front
             Qi21PromptMemo hit = std::move(qi21_prompt_memo_[i]);
             qi21_prompt_memo_.erase(qi21_prompt_memo_.begin() +
@@ -392,7 +395,7 @@ qwenimage21::TextConditioning Pipeline::qi21_encode_or_memo_(
         // The encoder is gone. Serve the memo, or say exactly which prompt is
         // missing from it — a bare "no text encoder" sends the caller looking
         // in the wrong place when nine of ten prompts still work.
-        const qwenimage21::TextConditioning* hit = qi21_memo_get_(prompt);
+        const qwenimage21::TextConditioning* hit = qi21_memo_get_(prompt, 0);
         if (hit != nullptr) return *hit;
         fail("prime: the Qwen3-VL text encoder has been released and the "
              "prompt \"" + prompt + "\" is not in the prompt memo (the last " +
@@ -403,7 +406,7 @@ qwenimage21::TextConditioning Pipeline::qi21_encode_or_memo_(
     }
     qwenimage21::TextConditioning tc = qwenimage21::encode_prompt(
         *qwen3vl_tokenizer_, *qwen3vl_model_, prompt);
-    qi21_memo_put_(prompt, tc);
+    qi21_memo_put_(prompt, 0, tc);
     return tc;
 }
 
