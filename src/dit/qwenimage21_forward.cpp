@@ -596,19 +596,16 @@ void QwenImage21Transformer2DModel::forward_joint(
             bt::copy_d2d(v, 0, cv, 0, prefix_len * H);
         }
 
-        if (cached_mode) {
-            detail::resize_like(k_full_, L, H, dt, dev);
-            detail::resize_like(v_full_, L, H, dt, dev);
-            bt::copy_d2d(cache->k_[static_cast<std::size_t>(i)], 0, k_full_, 0,
-                         prefix_len * H);
-            bt::copy_d2d(cache->v_[static_cast<std::size_t>(i)], 0, v_full_, 0,
-                         prefix_len * H);
-            // Research hook (set_prefix_kv_scale): the composed per-layer
-            // attenuation, applied to the copy the attention will read rather
-            // than to the cache itself. That is what makes the dial
-            // idempotent — the cache stays pristine, so setting the same
-            // scale twice means the same thing, and the scale survives a
-            // re-extract.
+        // Research hook (set_prefix_kv_scale): the composed per-layer
+        // attenuation, applied to the copy of the prefix K/V that the target
+        // rows' attention reads (k_full_/v_full_, rows [0, prefix_len)) rather
+        // than to the cache itself. That is what makes the dial idempotent —
+        // the cache stays pristine, so setting the same scale twice means the
+        // same thing, and the scale survives a re-extract. It applies on the
+        // step that extracts the cache too: that step's target rows read the
+        // prefix through the same scaled copy, or the first step — the one
+        // that lays the picture out — would run with the dial off.
+        auto scale_prefix_copy = [&]() {
             if (!prefix_k_scale_.empty()) {
                 const auto li = static_cast<std::size_t>(i);
                 const bool per_row =
@@ -643,6 +640,16 @@ void QwenImage21Transformer2DModel::forward_joint(
                     }
                 }
             }
+        };
+
+        if (cached_mode) {
+            detail::resize_like(k_full_, L, H, dt, dev);
+            detail::resize_like(v_full_, L, H, dt, dev);
+            bt::copy_d2d(cache->k_[static_cast<std::size_t>(i)], 0, k_full_, 0,
+                         prefix_len * H);
+            bt::copy_d2d(cache->v_[static_cast<std::size_t>(i)], 0, v_full_, 0,
+                         prefix_len * H);
+            scale_prefix_copy();
             bt::copy_d2d(kr, 0, k_full_, prefix_len * H, img_len * H);
             bt::copy_d2d(v, 0, v_full_, prefix_len * H, img_len * H);
             bt::flash_attention_forward(qr, k_full_, v_full_, nullptr, nh,
@@ -671,8 +678,20 @@ void QwenImage21Transformer2DModel::forward_joint(
             }
             bt::Tensor Ot = row_view(attn_cat, prefix_len, img_len);
             const bt::Tensor Qt = row_view(qr, prefix_len, img_len);
-            bt::flash_attention_forward(Qt, kr, v, nullptr, nh,
-                                        /*causal=*/false, Ot);
+            if (prefix_k_scale_.empty()) {
+                bt::flash_attention_forward(Qt, kr, v, nullptr, nh,
+                                            /*causal=*/false, Ot);
+            } else {
+                // The target rows read the prefix as the cached steps will:
+                // through the scaled copy (the prefix rows above did not).
+                detail::resize_like(k_full_, L, H, dt, dev);
+                detail::resize_like(v_full_, L, H, dt, dev);
+                bt::copy_d2d(kr, 0, k_full_, 0, L * H);
+                bt::copy_d2d(v, 0, v_full_, 0, L * H);
+                scale_prefix_copy();
+                bt::flash_attention_forward(Qt, k_full_, v_full_, nullptr, nh,
+                                            /*causal=*/false, Ot);
+            }
         }
 
         lin_into_(b.to_out, attn_cat, ao);
