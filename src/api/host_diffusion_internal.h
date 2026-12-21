@@ -88,6 +88,10 @@ struct VaeWrapper {
 
 extern HostClass g_pipelineClass;
 extern HostClass g_pipelineStateClass;
+
+void ensureUNetLoraInstalled();
+Value unetConstructor();
+Value js_createSyntheticUNet(Value, std::span<const Value> a);
 extern HostClass g_tripoSplatClass;
 extern HostClass g_vaeClass;
 

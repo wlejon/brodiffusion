@@ -358,23 +358,56 @@ public:
     int context_length() const { return 77; }
 
     // Fold a LoRA delta into the base weight identified by `target_path`.
-    // `target_path` is a diffusers path *within* the UNet (no "unet." prefix),
-    // e.g. "down_blocks.0.attentions.0.transformer_blocks.0.attn1.to_q" or
-    // "ff.net.0.proj". Throws if the path is unknown or shapes don't match.
-    //
-    // The merge is in-place:
-    //     W += scale_total * (lora_up @ lora_down)
-    // where `scale_total = (alpha / rank) * user_scale` is computed by the
-    // caller. `lora_down` is (rank, in_dim) and `lora_up` is (out_dim, rank);
-    // F16 or F32 source are both accepted (F32 converted host-side, matching
-    // the rest of the UNet loader).
-    //
-    // Must be called *after* `load_weights()`. May be called more than once
-    // (e.g. to stack multiple LoRAs).
+    // ...
     void apply_lora_delta(const std::string& target_path,
                           const brotensor::safetensors::TensorView& lora_down,
                           const brotensor::safetensors::TensorView& lora_up,
                           float scale_total);
+
+    // ── Live on-device LoRA training & PEFT checkpointing ─────────────────
+    struct LoraState;
+    struct LoraConfig {
+        int rank = 4;
+        float alpha = 8.0f;
+        float init_scale = 1.0f;
+        uint64_t seed = 42;
+        std::vector<std::string> targets;
+    };
+    struct LoraTrainOptions {
+        float lr = 1e-3f;
+        float beta1 = 0.9f;
+        float beta2 = 0.999f;
+        float eps = 1e-8f;
+        float weight_decay = 0.0f;
+        float grad_clip = 1.0f;
+    };
+    struct LoraStepMetrics {
+        double loss = 0.0;
+        float grad_norm = 0.0f;
+        int step = 0;
+        int adapted_count = 0;
+    };
+
+    void init_synthetic(uint64_t seed = 42);
+    int attach_lora(const LoraConfig& cfg);
+    int attach_lora() { return attach_lora(LoraConfig{}); }
+    bool has_lora() const;
+    int lora_count() const;
+    void detach_lora();
+    int merge_lora();
+    void save_lora(const std::string& safetensors_path) const;
+    int load_lora(const std::string& safetensors_path);
+    LoraStepMetrics train_lora_step(const brotensor::Tensor& sample,
+                                    int H, int W, float timestep,
+                                    const brotensor::Tensor& encoder_hidden_states,
+                                    const brotensor::Tensor& target_noise,
+                                    const LoraTrainOptions& opts);
+    LoraStepMetrics train_lora_step(const brotensor::Tensor& sample,
+                                    int H, int W, float timestep,
+                                    const brotensor::Tensor& encoder_hidden_states,
+                                    const brotensor::Tensor& target_noise) {
+        return train_lora_step(sample, H, W, timestep, encoder_hidden_states, target_noise, LoraTrainOptions{});
+    }
 
     // Finalize the UNet weights for inference. When the config has
     // `quantize_weights == true` and the weights are GPU-resident, this
@@ -506,6 +539,8 @@ private:
     // bundled so the free-function apply_* helpers can be invoked from
     // here AND from a future ControlNet without duplicating scratch storage.
     detail::BlockScratch block_scratch_;
+
+    std::shared_ptr<LoraState> lora_state_;
 };
 
 }  // namespace brodiffusion::unet

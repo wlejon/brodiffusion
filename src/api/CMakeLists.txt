@@ -12,6 +12,7 @@ add_library(brodiffusion_api STATIC
     native_diffusion_triposplat_tensor.cpp
     native_diffusion_vae.cpp
     native_diffusion_terrain.cpp
+    native_diffusion_lora.cpp
 )
 
 target_include_directories(brodiffusion_api PUBLIC

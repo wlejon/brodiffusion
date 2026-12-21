@@ -991,6 +991,10 @@ Value makeDiffusionNamespace() {
     diff.def("loadTerrain", 2, loadTerrain);
     diff.set("TerrainWorld", terrainConstructor());
 
+    ensureUNetLoraInstalled();
+    diff.def("createSyntheticUNet", 1, js_createSyntheticUNet);
+    diff.set("UNet", unetConstructor());
+
     return diff.build();
 }
 

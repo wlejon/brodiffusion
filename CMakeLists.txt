@@ -109,6 +109,7 @@ target_sources(brodiffusion PRIVATE
     src/unet.cpp
     src/unet_weights.cpp
     src/unet_blocks.cpp
+    src/unet_lora.cpp
     src/controlnet.cpp
     src/scheduler.cpp
     src/lcm_scheduler.cpp
