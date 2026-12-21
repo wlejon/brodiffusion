@@ -1,10 +1,10 @@
-# AGENTS.md — brodiffusion
+# AGENTS.md: brodiffusion
 
 ## Role & Boundaries
 
 `brodiffusion` is the pure C++20 diffusion inference library for the **bro** ecosystem, covering image generation (SD1.5, Flux.1, Sana / Sana-Sprint, PixArt-Sigma, Krea 2 Raw/Turbo, Qwen-Image 2.1 incl. reference/edit), image-to-3D Gaussian splats (TripoSplat), text-to-motion (ARDY), and infinite procedural terrain (`terrain-diffusion`).
 
-- **Pure C++20 + Brass MIR only for domain kernels.** No `nvcc`, Objective-C++, or `glslc` here. General ops and fused resblocks/GEGLU (`src/fused.cpp`) route through `brotensor`; domain-specific GPU kernels (such as `src/triposplat/flow_rope_mir.cpp`) lower from single-source Brass MIR via `brotensor::interop`. If a generic tensor op is missing, add it to `../brotensor`.
+- **Pure C++20 + Brass MIR only for domain kernels.** No `nvcc`, Objective-C++, or `glslc` here. General ops and fused resblocks/GEGLU (`src/fused.cpp`) route through `brotensor`; domain-specific GPU kernels (`src/triposplat/flow_rope_mir.cpp`, `src/triposplat/splat_pack_mir.cpp`) lower from single-source Brass MIR via `brotensor::interop`. If a generic tensor op is missing, add it to `../brotensor`.
 - **Sibling dependencies** (via `bro_dependency()` in `cmake/bro_deps.cmake`, tracking `main`): `bromath`, `bronze` (+ `brass`), `brotensor`, `broimage`, `brolm` (tokenizers & text encoders), and `brovisionml` (DINOv3/BiRefNet for TripoSplat in `brodiffusion_api`). Vendored header-only `third_party/fastnoiselite` stays `PRIVATE` behind pimpl.
 - **Runtime dispatch:** CPU (FP32) by default; CUDA, Metal, or Vulkan (FP16/BF16, optional INT8) selected at runtime when built with the corresponding `BROTENSOR_WITH_*` flag.
 - **JavaScript binding (`brodiffusion_api`):** Mounts `bro.diffusion` (pipelines, `PipelineState`, LoRA, ControlNet, VAE, Krea 2 / Qwen-Image hooks, terrain) and `bro.triposplat`.

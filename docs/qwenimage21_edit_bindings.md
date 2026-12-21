@@ -1,4 +1,4 @@
-# Qwen-Image 2.1 — image-conditioned generation (edit / reference images)
+# Qwen-Image 2.1: image-conditioned generation (edit / reference images)
 
 Qwen-Image 2.1 generates from condition images as well as from a prompt. The
 condition images enter the model TWICE, through two different doors, and every
@@ -7,8 +7,8 @@ binding below exists because of that split:
 1. **Through the text encoder.** The chat template reserves a run of
    `<|image_pad|>` rows per image; the Qwen3-VL vision tower fills them (with
    DeepStack features spliced into the first three decoder layers). Those rows
-   make the prompt *about* the picture — "make the sky red" resolves against
-   what the encoder saw.
+   make the prompt *about* the picture ("make the sky red" resolves against
+   what the encoder saw).
 2. **Through the autoencoder.** The same resized image is VAE-encoded to a
    64-channel latent grid and prepended to the DiT's joint sequence as its own
    block-causal segment. Those tokens carry the pixels the denoiser copies
@@ -37,14 +37,14 @@ grid_h * grid_w  ==  4 * n_vision_slots
 ```
 
 Each `<|image_pad|>` slot therefore stands for exactly **four consecutive
-latent tokens** in the row-major flatten (`_IMG_TOKENS_PER_SLOT = 4`) — four
-consecutive, not a 2x2 spatial group; the reference scatters packed latents
-into expanded mask positions in order. The library asserts the identity, so a
-mismatched resize fails loudly instead of silently mis-aligning.
+latent tokens** in the row-major flatten (`_IMG_TOKENS_PER_SLOT = 4`), not a
+2x2 spatial group; the reference scatters packed latents into expanded mask
+positions in order. The library asserts the identity, so a mismatched resize
+fails loudly instead of silently mis-aligning.
 
 The **output canvas** defaults to the aspect of the LAST condition image at
-`output_resolution` (1024 unless overridden) — the same rule the diffusers
-pipeline follows. Passing an explicit width/height overrides it.
+`output_resolution` (1024 unless overridden), matching the diffusers pipeline.
+Passing an explicit width/height overrides it.
 
 ## CLI
 
@@ -98,14 +98,14 @@ The image-conditioned counterpart of `qwenImage21EncodePrompt`. Returns
 ```
 
 `imageRuns[i]` gives the first pad row of image `i`, its slot count, and the
-latent grid to encode that image at — `slots * 4 === hLat * wLat`. This is the
+latent grid to encode that image at (`slots * 4 === hLat * wLat`). This is the
 hook for editing what the model *saw*: rewrite rows inside a run and feed the
 result to `qwenImage21PrimeFromText`.
 
 ### `qwenImage21PrimeEdit(prompt, images, opts?)`
 
 `prime()` with condition images, returning a `PipelineState` the caller steps
-itself (`stepOnce`, the x0 preview, the gate/mod hooks — all unchanged). The
+itself (`stepOnce`, the x0 preview, and the gate/mod hooks are all unchanged). The
 `images` argument takes the same entries as `conditionImages` and overrides
 any `conditionImages` inside `opts`. With no explicit width/height in `opts`
 the canvas is derived as above.
@@ -136,7 +136,7 @@ int n_img = qi_prompt_num_images(ctx);
 for (int i = 0; i < n_img; ++i) qi_get_prompt_image_grid(ctx, i, &h_lat, &w_lat);
 qi_set_condition_latents(ctx, cond_latents, n_tokens);  /* NULL clears */
 
-/* 4. step as usual — qi_forward reads the armed prefix */
+/* 4. step as usual; qi_forward reads the armed prefix */
 qi_forward(ctx, latent, h_lat, w_lat, txt, n_text, t, out);
 ```
 

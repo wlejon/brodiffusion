@@ -13,7 +13,7 @@ TripoSplat, ARDY and terrain-diffusion, with the same weights and settings;
 `--noise torch` makes the starting latent match a PyTorch run):
 
 **What brodiffusion produced instead** (the output, the error, a crash, or the
-failing `ctest --output-on-failure` output — paste it):
+failing `ctest --output-on-failure` output; paste it):
 
 ```
 ```

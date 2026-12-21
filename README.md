@@ -4,7 +4,7 @@
 [![CodeQL](https://github.com/wlejon/brodiffusion/actions/workflows/codeql.yml/badge.svg)](https://github.com/wlejon/brodiffusion/actions/workflows/codeql.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Diffusion-model inference written from scratch in C++20 — text/reference-to-image,
+Diffusion-model inference written from scratch in C++20: text/reference-to-image,
 text-to-motion, and terrain generation via CLI and library, plus image-to-3D
 Gaussian splats as a library. Part of the
 [bro ecosystem](https://github.com/wlejon/bro/blob/main/docs/ecosystem.md).
@@ -22,7 +22,7 @@ validated component-by-component. Runtime dispatch selects CPU (FP32) or GPU
 | Model / Module | Modality | Interface | Highlights |
 |---|---|---|---|
 | **Stable Diffusion 1.5** | text / img → image | CLI + library | CLIP + U-Net, DDIM/LCM, img2img, inpaint, ControlNet, LoRA, INT8 |
-| **Flux.1** | text → image | CLI + library | CLIP + T5-XXL, joint-attention DiT, flow-match Euler (`schnell` 4-step) |
+| **Flux.1** | text / img → image | CLI + library | CLIP + T5-XXL, joint-attention DiT, flow-match Euler (`schnell` 4-step), img2img |
 | **Sana / Sana-Sprint** | text → image | CLI + library | Gemma-2 + linear-attention DiT, native 1024px (Sprint: 2-step) |
 | **PixArt-Sigma** | text → image | CLI + library | T5-XXL + ada-norm DiT, DPM-Solver++ (2M), native 1024px |
 | **Krea 2 (Raw / Turbo)** | text → image | CLI + library | Qwen3-VL + single-stream DiT, live-rescale LoRA, optional INT8 |
@@ -87,14 +87,15 @@ builds on Linux (GCC, Clang), Windows (MSVC), and macOS (Apple Silicon).
 
 ## Documentation
 
-- [docs/models.md](docs/models.md) — full model catalog, TripoSplat / ARDY /
+- [docs/models.md](docs/models.md): full model catalog, TripoSplat / ARDY /
   terrain-diffusion specs, weight scripts, CLI flags, CMake options, and layout.
-- [docs/qwenimage21_edit_bindings.md](docs/qwenimage21_edit_bindings.md) —
+- [docs/qwenimage21_edit_bindings.md](docs/qwenimage21_edit_bindings.md):
   Qwen-Image 2.1 image-conditioned editing architecture and bindings.
 - JavaScript API (`bro`):
   [diffusion-api.js](https://github.com/wlejon/bro/blob/main/docs/diffusion-api.js),
   [diffusion-control-api.js](https://github.com/wlejon/bro/blob/main/docs/diffusion-control-api.js),
   [triposplat-api.js](https://github.com/wlejon/bro/blob/main/docs/triposplat-api.js),
+  [terrain-api.js](https://github.com/wlejon/bro/blob/main/docs/terrain-api.js),
   [motion-api.js](https://github.com/wlejon/bro/blob/main/docs/motion-api.js).
 
 ## License

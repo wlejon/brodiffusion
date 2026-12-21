@@ -6,8 +6,8 @@ options for `brodiffusion`.
 
 Every model family is ported weight-for-weight from its Hugging Face `diffusers`
 or reference implementation and checked component-by-component (text encoder,
-denoiser, VAE, scheduler) within FP16/BF16 tolerance — see the reference cases
-in `tests/`.
+denoiser, VAE, scheduler) within FP16/BF16 tolerance (see the reference cases
+in `tests/`).
 
 ## Image Model Families
 
@@ -18,7 +18,7 @@ against a downloaded diffusers model directory; the loader reads
 | Family | Text encoder | Denoiser | Scheduler | Notes |
 |---|---|---|---|---|
 | Stable Diffusion 1.5 | CLIP | U-Net | DDIM / LCM | img2img, inpaint, ControlNet, LoRA, optional INT8 U-Net |
-| Flux.1 | CLIP-pooled + T5-XXL | DiT, double/single-stream joint attention | flow-match Euler | `schnell` defaults to 4 steps |
+| Flux.1 | CLIP-pooled + T5-XXL | DiT, double/single-stream joint attention | flow-match Euler | `schnell` defaults to 4 steps; img2img |
 | Sana / Sana-Sprint | Gemma-2 | linear-attention DiT | flow-match Euler / SCM (TrigFlow) | native 1024px; Sprint is the 2-step guidance-distilled variant |
 | PixArt-Sigma | T5-XXL | DiT (ada-norm-single) | DPM-Solver++ (2M) | native 1024px |
 | Krea 2 (Raw / Turbo) | Qwen3-VL, 12 tapped decoder layers | single-stream flow-matching DiT | flow-match Euler | Turbo is the distilled, no-CFG, 8-step checkpoint; LoRA as runtime adapters (INT8-safe, live rescale), optional INT8 DiT |
@@ -35,7 +35,7 @@ and **terrain-diffusion** expose both C++ headers and `ardy-*` / `terrain-*`
 CLI subcommands (and terrain is also exposed through `brodiffusion_api`). Each
 is validated against its reference implementation.
 
-### TripoSplat — single image → 3D Gaussian splats
+### TripoSplat: single image → 3D Gaussian splats
 
 The generative core of
 [VAST-AI/TripoSplat](https://huggingface.co/VAST-AI/TripoSplat): a Flux.2 VAE
@@ -45,7 +45,7 @@ to 262,144 splats. Headers live under `brodiffusion/triposplat/`.
 live in `brovisionml` and the renderer / `GaussianSplatCloud` container live in
 `bromesh`.
 
-### ARDY — text → humanoid motion
+### ARDY: text → humanoid motion
 
 [nvidia/ARDY-G1-RP](https://huggingface.co/nvidia/ARDY-G1-RP-25FPS-Horizon52),
 autoregressive text-to-motion for the Unitree G1. Headers live under
@@ -55,15 +55,15 @@ denoiser, LLM2Vec text conditioning (via `brolm`), and `ArdyMotionGenerator`,
 which rolls arbitrary-length sequences out window-by-window with CFG and
 detokenizes them to explicit 414-dim motion features.
 
-### terrain-diffusion — infinite procedural worlds
+### terrain-diffusion: infinite procedural worlds
 
 [xandergos/terrain-diffusion](https://huggingface.co/xandergos/terrain-diffusion-30m)
 (arXiv 2512.08309), a learned replacement for Perlin noise: infinite,
 deterministic, randomly-accessible terrain with elevation *and* climate.
 Headers live under `brodiffusion/terrain/`. Three EDM2 magnitude-preserving
 UNets (`mp_unet.h`) run as a lazily-materialized, tile-cached DAG
-(`infinite_tensor.h`) so any region is a pure function of `(seed, position)` —
-a region generates identically whether or not its neighbours ever existed:
+(`infinite_tensor.h`) so any region is a pure function of `(seed, position)`:
+a region generates identically whether or not its neighbours ever existed.
 
 | Stage | Cell size | Output |
 |---|---|---|
@@ -127,7 +127,7 @@ script.
   scripts/download-triposplat.sh decoder    # OctreeGaussian decoder  (~576 MB)
   ```
 
-- **ARDY** — downloads into `weights/ardy-g152/` (FSQ tokenizer + denoiser +
+- **ARDY:** downloads into `weights/ardy-g152/` (FSQ tokenizer + denoiser +
   normalisation stats, ~774 MB); the text frontend also needs an LLM2Vec encoder
   loaded through `brolm`:
 
@@ -135,7 +135,7 @@ script.
   scripts/download-ardy.sh [--out-dir DIR] [--force]
   ```
 
-- **terrain-diffusion** — downloads into `weights/terrain-diffusion-30m/`
+- **terrain-diffusion:** downloads into `weights/terrain-diffusion-30m/`
   (~1.14 GB fp32; 30 m/cell for playable worlds, `--90m` for more expansive
   maps):
 
@@ -149,9 +149,9 @@ script.
   required, not a repack: EDM2's `MPConv` force-normalizes every weight at
   inference time, so the converter pre-folds that normalisation and gain into
   flat `{coarse,base,decoder}.safetensors` alongside a resolved `config.json`.
-  It also needs `synthetic_map_stats.json` — the quantile tables matching
-  synthetic climate fields onto Earth's real marginals (built offline from
-  ETOPO + WorldClim rasters).
+  It also needs `synthetic_map_stats.json`, which holds the quantile tables
+  matching synthetic climate fields onto Earth's real marginals (built offline
+  from ETOPO + WorldClim rasters).
 
 ## CLI Reference
 
@@ -187,7 +187,7 @@ brodiffusion txt2img --text  <text_encoder.safetensors> \
                      [--control <weights> --control-image <png> \
                       [--control-scale F] [--control-window S:E]]...
 
-brodiffusion img2img  --init <png> [--strength F] [--vae-sample] ...   # SD1.5 only
+brodiffusion img2img  --init <png> [--strength F] [--vae-sample] ...   # SD1.5 and Flux
 brodiffusion inpaint  --init <png> --mask <png> [--strength F] ...     # SD1.5 only
 brodiffusion make-mask --out <png> [--width N] [--height N]            # center-square mask
 brodiffusion t5       --weights <st> --tokenizer <json> --prompt <text> \
@@ -213,11 +213,11 @@ Additional component, terrain, and ARDY subcommands on the `brodiffusion` CLI:
 Standalone benchmark/diagnostic executables built alongside the CLI (when
 `BRODIFFUSION_CLI=ON`):
 
-- `dit_race` (`tools/dit_race.cpp`) — DiT-only nondeterminism harness (no
+- `dit_race` (`tools/dit_race.cpp`): DiT-only nondeterminism harness (no
   T5/VAE) for `compute-sanitizer` race checks.
-- `bench_krea2_kernels` (`tools/bench_krea2_kernels.cpp`) — Krea 2 kernel-shape
+- `bench_krea2_kernels` (`tools/bench_krea2_kernels.cpp`): Krea 2 kernel-shape
   microbenchmark (GEMM / flash-attention attribution).
-- `bench_terrain` (`tools/bench_terrain.cpp`) — per-UNet microbenchmark and
+- `bench_terrain` (`tools/bench_terrain.cpp`): per-UNet microbenchmark and
   end-to-end `WorldPipeline` timing harness.
 
 ### Notable Flags & Output
@@ -251,14 +251,14 @@ Standalone benchmark/diagnostic executables built alongside the CLI (when
 
 `brodiffusion` compiles as pure C++20 without `nvcc`, Objective-C++, or
 `glslc`: SD1.5's fused ops route through `brotensor`'s fused GPU ops
-(`src/fused.cpp`), and TripoSplat's axial RoPE table kernel
-(`src/triposplat/flow_rope_mir.cpp`) lowers from single-source Brass MIR to PTX,
-MSL, or SPIR-V via `brotensor::interop`.
+(`src/fused.cpp`), and TripoSplat's domain kernels
+(`src/triposplat/flow_rope_mir.cpp`, `src/triposplat/splat_pack_mir.cpp`) lower
+from single-source Brass MIR to PTX, MSL, or SPIR-V via `brotensor::interop`.
 
 `brotensor` always builds its CPU backend; GPU backends are additive (CUDA and
 Metal are mutually exclusive; Vulkan sits beside either and is the AMD GPU
-backend). The device is chosen at runtime — FP32 on CPU, FP16/BF16 on CUDA,
-Metal, or Vulkan — with no rebuild required.
+backend). The device is chosen at runtime (FP32 on CPU, FP16/BF16 on CUDA,
+Metal, or Vulkan) with no rebuild required.
 
 ### CMake Options
 
