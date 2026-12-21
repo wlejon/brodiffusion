@@ -351,4 +351,10 @@ int Pipeline::apply_lora(const brotensor::safetensors::File& f, float scale) {
     return -1;   // merged in place — no adapter group to address
 }
 
+unet::UNet& Pipeline::unet_mut() {
+    unet::UNet* u = denoiser_->as_unet();
+    if (u == nullptr) fail("unet_mut(): the active denoiser is not a UNet");
+    return *u;
+}
+
 }  // namespace brodiffusion::pipeline

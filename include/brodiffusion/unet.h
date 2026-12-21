@@ -388,6 +388,15 @@ public:
         int adapted_count = 0;
     };
 
+    struct LoraBatchSample {
+        const brotensor::Tensor* sample = nullptr;
+        int H = 0;
+        int W = 0;
+        float timestep = 0.0f;
+        const brotensor::Tensor* encoder_hidden_states = nullptr;
+        const brotensor::Tensor* target_noise = nullptr;
+    };
+
     void init_synthetic(uint64_t seed = 42);
     int attach_lora(const LoraConfig& cfg);
     int attach_lora() { return attach_lora(LoraConfig{}); }
@@ -397,6 +406,10 @@ public:
     int merge_lora();
     void save_lora(const std::string& safetensors_path) const;
     int load_lora(const std::string& safetensors_path);
+    double eval_lora_loss(const brotensor::Tensor& sample,
+                          int H, int W, float timestep,
+                          const brotensor::Tensor& encoder_hidden_states,
+                          const brotensor::Tensor& target_noise);
     LoraStepMetrics train_lora_step(const brotensor::Tensor& sample,
                                     int H, int W, float timestep,
                                     const brotensor::Tensor& encoder_hidden_states,
@@ -407,6 +420,11 @@ public:
                                     const brotensor::Tensor& encoder_hidden_states,
                                     const brotensor::Tensor& target_noise) {
         return train_lora_step(sample, H, W, timestep, encoder_hidden_states, target_noise, LoraTrainOptions{});
+    }
+    LoraStepMetrics train_lora_batch(const std::vector<LoraBatchSample>& batch,
+                                     const LoraTrainOptions& opts);
+    LoraStepMetrics train_lora_batch(const std::vector<LoraBatchSample>& batch) {
+        return train_lora_batch(batch, LoraTrainOptions{});
     }
 
     // Finalize the UNet weights for inference. When the config has

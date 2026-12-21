@@ -597,15 +597,51 @@ int UNet::load_lora(const std::string& safetensors_path) {
     return n;
 }
 
+double UNet::eval_lora_loss(const bt::Tensor& sample, int H, int W, float timestep,
+                            const bt::Tensor& encoder_hidden_states,
+                            const bt::Tensor& target_noise) {
+    bt::Tensor pred;
+    bt::Tensor sIn = sample.clone();
+    bt::Tensor cIn = encoder_hidden_states.clone();
+    const auto dt = cfg_.quantize_weights ? bt::Dtype::FP16 : brodiffusion::compute_dtype();
+    if (sIn.dtype != dt) { bt::Tensor tmp; bt::cast(sIn, tmp, dt); sIn = std::move(tmp); }
+    if (cIn.dtype != dt) { bt::Tensor tmp; bt::cast(cIn, tmp, dt); cIn = std::move(tmp); }
+    forward(sIn, H, W, timestep, cIn, pred);
+    bt::Tensor predScratch, tgtScratch;
+    const bt::Tensor& pF32 = *to_fp32(pred, predScratch);
+    const bt::Tensor& tF32 = *to_fp32(target_noise, tgtScratch);
+    return static_cast<double>(bt::mse_vec_forward(pF32, tF32));
+}
+
 UNet::LoraStepMetrics UNet::train_lora_step(const bt::Tensor& sample, int H, int W, float timestep,
                                             const bt::Tensor& encoder_hidden_states,
                                             const bt::Tensor& target_noise,
                                             const LoraTrainOptions& opts) {
-    if (!has_lora()) fail_lora("train_lora_step: call attach_lora() first");
+    LoraBatchSample one{&sample, H, W, timestep, &encoder_hidden_states, &target_noise};
+    return train_lora_batch({one}, opts);
+}
+
+UNet::LoraStepMetrics UNet::train_lora_batch(const std::vector<LoraBatchSample>& batch,
+                                             const LoraTrainOptions& opts) {
+    if (!has_lora()) fail_lora("train_lora_batch: call attach_lora() first");
+    if (batch.empty()) fail_lora("train_lora_batch: batch must be non-empty");
     const int nb = static_cast<int>(cfg_.block_out_channels.size());
     const int firstC = cfg_.block_out_channels.front();
     const int ng = cfg_.norm_num_groups;
     const float eps = cfg_.eps;
+    const float batchScale = 1.0f / static_cast<float>(batch.size());
+    std::unordered_map<const LoraState::Entry*, GradPair> gMap;
+    double totalLoss = 0.0;
+
+    for (const auto& item : batch) {
+        if (!item.sample || !item.encoder_hidden_states || !item.target_noise) {
+            fail_lora("train_lora_batch: null sample/ctx/target tensor");
+        }
+        const bt::Tensor& sample = *item.sample;
+        const int H = item.H, W = item.W;
+        const float timestep = item.timestep;
+        const bt::Tensor& encoder_hidden_states = *item.encoder_hidden_states;
+        const bt::Tensor& target_noise = *item.target_noise;
 
     compute_step_inputs_(timestep, nullptr);
     bt::Tensor tsScratch, sampScratch, ctxScratch, tgtScratch;
@@ -717,11 +753,12 @@ UNet::LoraStepMetrics UNet::train_lora_step(const bt::Tensor& sample, int H, int
                        1, firstC, Hc, Wc, cfg_.out_channels, 3, 3, 1, 1, 1, 1, 1, 1, 1, pred);
 
     const float loss = bt::mse_vec_forward(pred, tgtF32);
+    totalLoss += static_cast<double>(loss);
     bt::Tensor dPred = bt::Tensor::empty_on(pred.device, pred.rows, pred.cols, bt::Dtype::FP32);
     bt::mse_vec_backward(pred, tgtF32, dPred);
+    if (batchScale != 1.0f) bt::scale_inplace(dPred, batchScale);
 
-    // Reverse sweep
-    std::unordered_map<const LoraState::Entry*, GradPair> gMap;
+    // Reverse sweep (accumulates gradients across batch samples into gMap)
     bt::Tensor dSilu = bt::Tensor::zeros_on(x.device, siluOut.rows, siluOut.cols, bt::Dtype::FP32);
     bt::conv2d_backward_input(*to_fp32(conv_out_W_, cows), dPred, 1, firstC, Hc, Wc, cfg_.out_channels,
                               3, 3, 1, 1, 1, 1, 1, 1, 1, dSilu);
@@ -797,6 +834,7 @@ UNet::LoraStepMetrics UNet::train_lora_step(const bt::Tensor& sample, int H, int
             dX = std::move(dRx);
         }
     }
+    } // end for (item : batch)
 
     // Global L2 grad norm, clipping, AdamW update, and instant inference-weight sync!
     double sumSq = 0.0;
@@ -825,7 +863,7 @@ UNet::LoraStepMetrics UNet::train_lora_step(const bt::Tensor& sample, int H, int
     }
 
     LoraStepMetrics m;
-    m.loss = static_cast<double>(loss);
+    m.loss = totalLoss / static_cast<double>(batch.size());
     m.grad_norm = gNorm;
     m.step = lora_state_->step;
     m.adapted_count = static_cast<int>(lora_state_->entries.size());

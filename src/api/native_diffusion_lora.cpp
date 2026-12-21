@@ -203,9 +203,208 @@ void decorateUNet(ObjectBuilder& b) {
             return ev::throwError(std::string("UNet.trainLoraStep: ") + e.what());
         }
     });
+
+    b.def("trainLoraBatch", 2, [](Value self, std::span<const Value> a) -> Value {
+        auto* w = unwrapUNet(self);
+        if (!w || !w->unet) return ev::throwTypeError("UNet.trainLoraBatch: invalid UNet");
+        if (a.empty() || !ev::isArray(a[0])) {
+            return ev::throwTypeError("UNet.trainLoraBatch(samples, opts?): samples array required");
+        }
+        Value lenV = ev::getProperty(a[0], "length");
+        const uint32_t n = ev::isNumber(lenV) ? static_cast<uint32_t>(ev::toDouble(lenV)) : 0u;
+        if (n == 0) return ev::throwRangeError("UNet.trainLoraBatch: samples array must be non-empty");
+        std::vector<brodiffusion::unet::UNet::LoraBatchSample> batch;
+        batch.reserve(n);
+        for (uint32_t i = 0; i < n; ++i) {
+            ev::Persistent item(ev::getElement(a[0], i));
+            if (!ev::isObject(item.get())) {
+                return ev::throwTypeError("UNet.trainLoraBatch: each sample must be { sample, height, width, timestep, ctx, targetNoise }");
+            }
+            auto* s = reqTensor(ev::getProperty(item.get(), "sample"), "UNet.trainLoraBatch.sample");
+            auto* c = reqTensor(ev::getProperty(item.get(), "ctx"), "UNet.trainLoraBatch.ctx");
+            auto* t = reqTensor(ev::getProperty(item.get(), "targetNoise"), "UNet.trainLoraBatch.targetNoise");
+            if (!s || !c || !t) return ev::undefined();
+            int H = 0, W = 0;
+            propInt(item.get(), "height", H);
+            propInt(item.get(), "width", W);
+            float ts = 0.0f;
+            readNum(item.get(), "timestep", ts);
+            batch.push_back({s, H, W, ts, c, t});
+        }
+        brodiffusion::unet::UNet::LoraTrainOptions opts;
+        if (a.size() >= 2 && ev::isObject(a[1])) {
+            ev::Persistent o(a[1]);
+            readNum(o.get(), "lr", opts.lr);
+            readNum(o.get(), "beta1", opts.beta1);
+            readNum(o.get(), "beta2", opts.beta2);
+            readNum(o.get(), "eps", opts.eps);
+            readNum(o.get(), "weightDecay", opts.weight_decay);
+            readNum(o.get(), "gradClip", opts.grad_clip);
+        }
+        try {
+            brotensor::DeviceScope scope(w->device);
+            auto met = w->unet->train_lora_batch(batch, opts);
+            ObjectBuilder out;
+            out.set("loss", ev::fromDouble(met.loss));
+            out.set("gradNorm", ev::fromDouble(static_cast<double>(met.grad_norm)));
+            out.set("step", ev::fromDouble(static_cast<double>(met.step)));
+            out.set("adaptedCount", ev::fromDouble(static_cast<double>(met.adapted_count)));
+            out.set("batchSize", ev::fromDouble(static_cast<double>(batch.size())));
+            return out.build();
+        } catch (const std::exception& e) {
+            return ev::throwError(std::string("UNet.trainLoraBatch: ") + e.what());
+        }
+    });
+
+    b.def("evalLoss", 6, [](Value self, std::span<const Value> a) -> Value {
+        auto* w = unwrapUNet(self);
+        if (!w || !w->unet) return ev::throwTypeError("UNet.evalLoss: invalid UNet");
+        if (a.size() < 6) return ev::throwTypeError("UNet.evalLoss(sample, H, W, timestep, ctx, targetNoise): 6 args required");
+        auto* sample = reqTensor(a[0], "UNet.evalLoss");
+        auto* ctx = reqTensor(a[4], "UNet.evalLoss");
+        auto* tgt = reqTensor(a[5], "UNet.evalLoss");
+        if (!sample || !ctx || !tgt) return ev::undefined();
+        const int H = static_cast<int>(ev::toDouble(a[1]));
+        const int W = static_cast<int>(ev::toDouble(a[2]));
+        const float ts = static_cast<float>(ev::toDouble(a[3]));
+        try {
+            brotensor::DeviceScope scope(w->device);
+            return ev::fromDouble(w->unet->eval_lora_loss(*sample, H, W, ts, *ctx, *tgt));
+        } catch (const std::exception& e) {
+            return ev::throwError(std::string("UNet.evalLoss: ") + e.what());
+        }
+    });
+}
+
+brodiffusion::unet::UNet* getPipelineUnet(Value self, const char* fn, brotensor::Device& devOut) {
+    auto* pw = unwrapPipeline(self);
+    if (!pw || !pw->pipeline) {
+        ev::throwTypeError(std::string("Pipeline.") + fn + ": invalid Pipeline");
+        return nullptr;
+    }
+    if (pw->busy.load(std::memory_order_acquire)) {
+        ev::throwError(std::string("Pipeline.") + fn + ": pipeline is busy");
+        return nullptr;
+    }
+    devOut = brotensor::default_device();
+    try {
+        return &pw->pipeline->unet_mut();
+    } catch (const std::exception& e) {
+        ev::throwError(std::string("Pipeline.") + fn + ": " + e.what());
+        return nullptr;
+    }
 }
 
 }  // namespace
+
+void decoratePipelineLoraProto(ObjectBuilder& proto) {
+    proto.accessor("hasLora", [](Value self, std::span<const Value>) -> Value {
+        auto* pw = unwrapPipeline(self);
+        if (!pw || !pw->pipeline) return ev::fromBool(false);
+        try { return ev::fromBool(pw->pipeline->unet().has_lora()); } catch (...) { return ev::fromBool(false); }
+    });
+    proto.accessor("loraCount", [](Value self, std::span<const Value>) -> Value {
+        auto* pw = unwrapPipeline(self);
+        if (!pw || !pw->pipeline) return ev::fromDouble(0.0);
+        try { return ev::fromDouble(static_cast<double>(pw->pipeline->unet().lora_count())); } catch (...) { return ev::fromDouble(0.0); }
+    });
+    proto.def("attachLora", 1, [](Value self, std::span<const Value> a) -> Value {
+        brotensor::Device dev;
+        auto* u = getPipelineUnet(self, "attachLora", dev);
+        if (!u) return ev::undefined();
+        brodiffusion::unet::UNet::LoraConfig cfg;
+        if (!a.empty() && ev::isObject(a[0])) {
+            ev::Persistent o(a[0]);
+            propInt(o.get(), "rank", cfg.rank);
+            cfg.alpha = static_cast<float>(cfg.rank * 2);
+            readNum(o.get(), "alpha", cfg.alpha);
+            readNum(o.get(), "initScale", cfg.init_scale);
+            propSeed(o.get(), "seed", cfg.seed);
+        }
+        try {
+            brotensor::DeviceScope scope(dev);
+            int n = u->attach_lora(cfg);
+            ObjectBuilder out;
+            out.set("adaptedCount", ev::fromDouble(static_cast<double>(n)));
+            out.set("rank", ev::fromDouble(static_cast<double>(cfg.rank)));
+            out.set("alpha", ev::fromDouble(static_cast<double>(cfg.alpha)));
+            return out.build();
+        } catch (const std::exception& e) { return ev::throwError(std::string("Pipeline.attachLora: ") + e.what()); }
+    });
+    proto.def("detachLora", 0, [](Value self, std::span<const Value>) -> Value {
+        brotensor::Device dev;
+        auto* u = getPipelineUnet(self, "detachLora", dev);
+        if (!u) return ev::undefined();
+        brotensor::DeviceScope scope(dev);
+        u->detach_lora();
+        return ev::undefined();
+    });
+    proto.def("mergeLora", 0, [](Value self, std::span<const Value>) -> Value {
+        brotensor::Device dev;
+        auto* u = getPipelineUnet(self, "mergeLora", dev);
+        if (!u) return ev::undefined();
+        brotensor::DeviceScope scope(dev);
+        ObjectBuilder out;
+        out.set("mergedCount", ev::fromDouble(static_cast<double>(u->merge_lora())));
+        return out.build();
+    });
+    proto.def("saveLora", 1, [](Value self, std::span<const Value> a) -> Value {
+        brotensor::Device dev;
+        auto* u = getPipelineUnet(self, "saveLora", dev);
+        if (!u) return ev::undefined();
+        if (a.empty() || !ev::isString(a[0])) return ev::throwTypeError("Pipeline.saveLora(path): path required");
+        const std::string resolved = ev::toUtf8(a[0]);
+        if (auto ref = checkWriteAccess(resolved)) return throwRefusal(ref);
+        try { brotensor::DeviceScope scope(dev); u->save_lora(resolved); return ev::fromUtf8(resolved); }
+        catch (const std::exception& e) { return ev::throwError(std::string("Pipeline.saveLora: ") + e.what()); }
+    });
+    proto.def("loadLora", 1, [](Value self, std::span<const Value> a) -> Value {
+        brotensor::Device dev;
+        auto* u = getPipelineUnet(self, "loadLora", dev);
+        if (!u) return ev::undefined();
+        if (a.empty() || !ev::isString(a[0])) return ev::throwTypeError("Pipeline.loadLora(path): path required");
+        const std::string resolved = ev::toUtf8(a[0]);
+        if (auto ref = checkReadAccess({resolved})) return throwRefusal(ref);
+        try {
+            brotensor::DeviceScope scope(dev);
+            ObjectBuilder out;
+            out.set("loadedCount", ev::fromDouble(static_cast<double>(u->load_lora(resolved))));
+            return out.build();
+        } catch (const std::exception& e) { return ev::throwError(std::string("Pipeline.loadLora: ") + e.what()); }
+    });
+    proto.def("trainLoraStep", 7, [](Value self, std::span<const Value> a) -> Value {
+        brotensor::Device dev;
+        auto* u = getPipelineUnet(self, "trainLoraStep", dev);
+        if (!u) return ev::undefined();
+        if (a.size() < 6) return ev::throwTypeError("Pipeline.trainLoraStep(sample, H, W, timestep, ctx, targetNoise, opts?)");
+        auto* s = reqTensor(a[0], "Pipeline.trainLoraStep");
+        auto* c = reqTensor(a[4], "Pipeline.trainLoraStep");
+        auto* t = reqTensor(a[5], "Pipeline.trainLoraStep");
+        if (!s || !c || !t) return ev::undefined();
+        brodiffusion::unet::UNet::LoraTrainOptions opts;
+        if (a.size() >= 7 && ev::isObject(a[6])) {
+            ev::Persistent o(a[6]);
+            readNum(o.get(), "lr", opts.lr);
+            readNum(o.get(), "beta1", opts.beta1);
+            readNum(o.get(), "beta2", opts.beta2);
+            readNum(o.get(), "eps", opts.eps);
+            readNum(o.get(), "weightDecay", opts.weight_decay);
+            readNum(o.get(), "gradClip", opts.grad_clip);
+        }
+        try {
+            brotensor::DeviceScope scope(dev);
+            auto met = u->train_lora_step(*s, static_cast<int>(ev::toDouble(a[1])),
+                                          static_cast<int>(ev::toDouble(a[2])),
+                                          static_cast<float>(ev::toDouble(a[3])), *c, *t, opts);
+            ObjectBuilder out;
+            out.set("loss", ev::fromDouble(met.loss));
+            out.set("gradNorm", ev::fromDouble(static_cast<double>(met.grad_norm)));
+            out.set("step", ev::fromDouble(static_cast<double>(met.step)));
+            out.set("adaptedCount", ev::fromDouble(static_cast<double>(met.adapted_count)));
+            return out.build();
+        } catch (const std::exception& e) { return ev::throwError(std::string("Pipeline.trainLoraStep: ") + e.what()); }
+    });
+}
 
 void ensureUNetLoraInstalled() {
     g_unetClass.install("UNet", 0, nullptr, decorateUNet);

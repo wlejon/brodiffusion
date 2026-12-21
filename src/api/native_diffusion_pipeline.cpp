@@ -757,11 +757,10 @@ void decoratePipeline(ObjectBuilder& proto) {
         return ev::fromBool(w && w->busy.load(std::memory_order_acquire));
     });
 
-    // Conditioning-control + identity anchor, and the per-model research
-    // hook blocks (Krea 2, Qwen-Image 2.1).
     decoratePipelineControlProto(proto);
     decoratePipelineKrea2Proto(proto);
     decoratePipelineQwenImage21Proto(proto);
+    decoratePipelineLoraProto(proto);
 }
 
 } // namespace

@@ -221,6 +221,7 @@ public:
     // Accessors for research callers (e.g. tree search needs xattn block count
     // to size the bias vector). Throws if the active denoiser is not a UNet.
     const unet::UNet& unet() const;
+    unet::UNet& unet_mut();
 
     // Denoiser-generic count of traceable / steerable cross-attention blocks
     // for the active denoiser (16 for the SD1.5 UNet, 57 for the Flux DiT,
