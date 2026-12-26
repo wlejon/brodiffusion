@@ -763,13 +763,14 @@ void Pipeline::step_once(PipelineState& state, const GenerateOptions& opts,
         const bt::Tensor& ctx_cond = conditioning_.text_embeddings;
 
         // Active-window membership: a net contributes at step i iff
-        // start_step <= i/n_steps < end_step. Avoids running the forward
+        // start_step <= i/n_steps < end_step, and its scale is not 0 (its
+        // residuals would add nothing). Avoids running the forward
         // for inactive nets; the residual contribution is simply skipped.
         const float frac = (state.n_steps > 0)
             ? (static_cast<float>(i) / static_cast<float>(state.n_steps))
             : 0.0f;
         auto in_window = [&](const ControlNetInput& ci) {
-            return frac >= ci.start_step && frac < ci.end_step;
+            return ci.scale != 0.0f && frac >= ci.start_step && frac < ci.end_step;
         };
 
         // Sum residuals across all registered ControlNets. First active net
